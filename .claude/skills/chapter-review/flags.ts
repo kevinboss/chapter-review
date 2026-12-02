@@ -21,6 +21,7 @@ export interface IssueFields {
   hunk?: Hunk;
   line?: number;
   cause?: Cause;
+  url?: string;
 }
 
 const SEVERITY = new Set<string>(["critical", "high", "low"]);
@@ -132,5 +133,15 @@ export function issueFieldsFromFlags(flags: Flags): IssueFields {
       ...(flags.causeHunk === undefined ? {} : { hunk: parseHunk(flags.causeHunk, "--cause-hunk") }),
     };
   }
+  if (flags.url !== undefined) fields.url = flags.url === "" ? undefined : parseWebUrl(flags.url);
   return fields;
+}
+
+/** An http(s) URL, normalized. Anything else would be handed to a browser by the extension. */
+export function parseWebUrl(raw: string): string {
+  const url = URL.canParse(raw) ? new URL(raw) : undefined;
+  if (url === undefined || (url.protocol !== "https:" && url.protocol !== "http:")) {
+    die(`chapter-review: --url must be an http or https URL (got "${raw}")`);
+  }
+  return url.href;
 }

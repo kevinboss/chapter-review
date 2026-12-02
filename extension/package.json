@@ -138,6 +138,12 @@
         "title": "Open Whole-Branch Diff",
         "category": "Chapter Review",
         "icon": "$(git-compare)"
+      },
+      {
+        "command": "chapterReview.openIssueLink",
+        "title": "Open Link",
+        "category": "Chapter Review",
+        "icon": "$(link-external)"
       }
     ],
     "menus": {
@@ -179,6 +185,11 @@
           "command": "chapterReview.openBranchDiff",
           "when": "view == chapterReview && viewItem == laterRoundFile",
           "group": "inline"
+        },
+        {
+          "command": "chapterReview.openIssueLink",
+          "when": "view == chapterReview && viewItem == linkedIssue",
+          "group": "inline"
         }
       ],
       "editor/title": [
@@ -203,6 +214,10 @@
         },
         {
           "command": "chapterReview.openBranchDiff",
+          "when": "false"
+        },
+        {
+          "command": "chapterReview.openIssueLink",
           "when": "false"
         },
         {

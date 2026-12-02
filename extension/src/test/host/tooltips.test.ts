@@ -79,11 +79,23 @@ suite("row tooltips", () => {
     assert.match(issueTooltip({ ...FINDING, note: "<img src=x>" }, false).value, /&lt;img src=x&gt;/);
   });
 
-  test("nothing in a tooltip is clickable", () => {
-    // The marker is a comment, not a link: no actions here, and no trust flag,
-    // so a note that happens to contain a command URI cannot become one.
+  test("no tooltip can run a command", () => {
+    // A note that happens to contain a command URI must not become an action.
     const { value, isTrusted } = issueTooltip(FINDING, false);
     assert.ok(!value.includes("](command:"));
     assert.notEqual(isTrusted, true);
+  });
+
+  test("a linked finding offers its link", () => {
+    const url = "https://github.com/o/r/pull/7#discussion_r1";
+    const { value } = issueTooltip({ ...FINDING, url }, false);
+    assert.match(value, /\[Open link\]\(<https:\/\/github\.com\/o\/r\/pull\/7#discussion_r1>\)/);
+    assert.match(value, /<!-- \]\( -->$/, "the marker stays last");
+  });
+
+  test("a link that is not http or https is left out", () => {
+    for (const url of ["command:workbench.action.quit", "file:///etc/passwd", "not a url"]) {
+      assert.doesNotMatch(issueTooltip({ ...FINDING, url }, false).value, /Open link/, url);
+    }
   });
 });

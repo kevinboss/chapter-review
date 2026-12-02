@@ -183,6 +183,22 @@ test("the issue tools record, revise and resolve a finding, hunk given as an obj
   });
 });
 
+test("issue_set records a finding's link and clears it with an empty string", () => {
+  withWrittenRepo((repo) => {
+    const url = "https://dev.azure.com/org/project/_git/repo/pullrequest/7?discussionId=3";
+    const [add, set] = tools([
+      ["issue_add", { repo: repo.dir, path: "b.txt", severity: "low", note: "posted" }],
+      ["issue_set", { repo: repo.dir, id: "iss-2.1", url, status: "resolved" }],
+    ]);
+    for (const r of [add, set]) assert.equal(r.isError, false, r.text);
+    assert.equal(repo.readManifest().issues?.[0].url, url);
+
+    const [clear] = tools([["issue_set", { repo: repo.dir, id: "iss-2.1", url: "" }]]);
+    assert.equal(clear.isError, false, clear.text);
+    assert.equal(repo.readManifest().issues?.[0].url, undefined);
+  });
+});
+
 test("issue_add records a finding outside the diff, with its line and cause", () => {
   withWrittenRepo((repo) => {
     const [add] = tools([

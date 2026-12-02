@@ -11,6 +11,7 @@ import {
   Hunk,
   isOpen,
   Issue,
+  issueLink,
   issueNumber,
   isOutsideDiff,
   Manifest,
@@ -504,6 +505,9 @@ export class ChapterTreeProvider implements vscode.TreeDataProvider<Node> {
     item.description = parts.join(" · ");
     item.tooltip = issueTooltip(issue, outside);
     item.iconPath = issueIcon(issue);
+    if (issueLink(issue) !== undefined) {
+      item.contextValue = "linkedIssue";
+    }
     // Same checkbox affordance as files: ticked means resolved. Its toggle is
     // routed to the manifest (not review progress) by the checkbox handler.
     item.checkboxState = resolved

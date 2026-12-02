@@ -60,6 +60,8 @@ export interface Issue {
   confidence?: Confidence;
   status?: IssueStatus;
   createdAt?: string;
+  /** Where the finding went once it left the review, such as its pull request comment. */
+  url?: string;
 }
 
 /**

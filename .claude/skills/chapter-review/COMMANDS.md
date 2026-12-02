@@ -124,6 +124,7 @@ A cause that leaves the diff is dropped and reported as `lost its cause`, leavin
 `chapter-review issue set <id> [flags]` / `resolve <id>` / `reopen <id>` / `verify <id>` / `unverify <id>` / `rm <id>` / `list` — revise findings in place.
 `verify`/`unverify` flip a finding's confidence (shorthand for `set <id> --confidence …`). No need to re-send the manifest.
 `set` takes the same flags as `add` and needs at least one of them, including `--status open|resolved` (what `resolve`/`reopen` are shorthand for); `issue --help` prints them all.
+`--url` records where the finding went once it left the review, such as the pull request comment it was posted as. It takes an http or https URL, `--url ""` clears it, and the extension shows a button on the finding that opens the link. A finding posted to the pull request takes both in one call: `issue set <id> --url <link> --status resolved`.
 A `--hunk` must name a real range, copied exactly: one of the ranges the partition claims for that path, or, when the path is claimed whole, one of that file's `@@` hunks in the diff.
 `rm` retires the id rather than freeing it, so the next `add` never reuses a number you may already have quoted in a PR comment or report.
 A `set` that moves a finding to another chapter (via `--chapter`, or via a `--path`/`--hunk` another chapter owns) renumbers it into that chapter's sequence and prints the new id, since the number counts there; the old one is retired too.
@@ -140,7 +141,7 @@ Use it on regeneration for a file whose bytes didn't change but whose correctnes
 `chapter-review base-check [base] [--worktree open|all]` — report whether the review base is fresh before you diff against it, and which review round the next `write` makes.
 It never fetches, and it changes neither the working tree nor any branch.
 Prints JSON with an `action` (`ok` / `switch` / `fetch` / `unresolved`); SKILL.md step 1 acts on it.
-Pass the base you resolved to check that exact ref, or omit it to let the command resolve the base the same way step 1 does.
+Omit the base to let the command resolve the default branch (`origin/HEAD`, then `main`, then `master`), which is what step 1 does, or pass one to check that exact ref.
 
 On `ok` only, since only then is the merge base settled, the JSON also carries `round`: `number`, `new` (false when the head has not moved since the last write, so the write re-partitions that round), `fromSha` and `diff` (the command whose output that round partitions), `replayConflicts` when there are any, and `chapters`, every chapter id the review has used with its latest title, the rounds it appears in and the files it held, for a new round to reuse.
 When the merge base moved since the last round, `fromSha` is the previous head replayed onto the new merge base: a commit `base-check` creates and pins inside `.git`, with the same id however often it is asked.

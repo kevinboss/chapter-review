@@ -220,6 +220,9 @@ function checkIssue(issue: unknown, label: string, push: Push): void {
   if (issue.status !== undefined && !isOneOf(issue.status, ISSUE_STATUS)) {
     push(`${label}.status must be one of ${[...ISSUE_STATUS].join(", ")}`);
   }
+  if (issue.url !== undefined && !isWebUrl(issue.url)) {
+    push(`${label}.url must be an http or https URL`);
+  }
   noExtraKeys(
     issue,
     [
@@ -236,10 +239,17 @@ function checkIssue(issue: unknown, label: string, push: Push): void {
       "confidence",
       "status",
       "createdAt",
+      "url",
     ],
     label,
     push
   );
+}
+
+function isWebUrl(value: unknown): boolean {
+  if (typeof value !== "string" || !URL.canParse(value)) return false;
+  const { protocol } = new URL(value);
+  return protocol === "https:" || protocol === "http:";
 }
 
 function structuralErrors(m: unknown): string[] {

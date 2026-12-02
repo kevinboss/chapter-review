@@ -66,6 +66,7 @@ export interface Issue {
   confidence?: IssueConfidence;
   status?: IssueStatus;
   createdAt?: string;
+  url?: string;
 }
 
 /**
@@ -102,6 +103,19 @@ export interface Manifest {
 
 export function isOpen(issue: Issue): boolean {
   return issue.status !== "resolved";
+}
+
+/**
+ * The finding's link as a normalized http(s) URL, undefined for anything else.
+ * The manifest is a plain file in `.git`, so a hand-edited `url` must not reach
+ * openExternal with a `file:` or `command:` scheme.
+ */
+export function issueLink(issue: Issue): string | undefined {
+  if (issue.url === undefined || !URL.canParse(issue.url)) {
+    return undefined;
+  }
+  const url = new URL(issue.url);
+  return url.protocol === "https:" || url.protocol === "http:" ? url.href : undefined;
 }
 
 /**

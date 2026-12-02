@@ -186,6 +186,7 @@ const ISSUE_FLAGS = [
   "line",
   "causePath",
   "causeHunk",
+  "url",
 ];
 
 const CAUSE_NEEDS_LINE =
@@ -354,6 +355,7 @@ function issueUsage(code: number): never {
       "  --hunk o,ol,n,nl     oldStart,oldLines,newStart,newLines; pins the finding",
       "                       to that range, and picks the owner on a split path",
       "  --status S           open | resolved",
+      "  --url U              http(s) link to where the finding was posted; \"\" clears it",
     ].join("\n")
   );
   process.exit(code);
@@ -496,7 +498,7 @@ export function cmdIssue(sub: string | undefined, rest: string[]): void {
         die(
           `chapter-review: issue set ${id} needs at least one field to change.\n` +
             "  --path --line --cause-path --cause-hunk --old-path --note --severity " +
-            "--confidence --chapter --hunk --status"
+            "--confidence --chapter --hunk --status --url"
         );
       }
       const target = updates.path === undefined ? roundOf(issue.round) : roundFor(updates.path);
@@ -637,7 +639,8 @@ export function cmdIssue(sub: string | undefined, rest: string[]): void {
                 ? ` (unassigned${round})`
                 : ` (no anchor: path is not in the diff${round})`;
         console.log(
-          `${i.id}  [${i.severity}/${confidence}/${status}]  ${location(i)}${where}\n    ${i.note}`
+          `${i.id}  [${i.severity}/${confidence}/${status}]  ${location(i)}${where}\n    ${i.note}` +
+            (i.url === undefined ? "" : `\n    ${i.url}`)
         );
       }
       break;

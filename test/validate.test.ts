@@ -96,6 +96,8 @@ const cases: Case[] = [
   { name: "issue confidence omitted is valid", mutate: (m) => (m.issues[0].confidence = undefined), expectError: null },
   { name: "duplicate issue id", mutate: (m) => m.issues.push({ ...m.issues[0] }), expectError: "duplicate issue id" },
   { name: "issue with unknown field", mutate: (m) => (m.issues[0].author = "me"), expectError: "unknown property" },
+  { name: "issue with an https url is valid", mutate: (m) => (m.issues[0].url = "https://github.com/o/r/pull/7#discussion_r1"), expectError: null },
+  { name: "issue with a non-web url", mutate: (m) => (m.issues[0].url = "file:///etc/passwd"), expectError: "url must be an http or https URL" },
   // Ids are numbered inside their chapter, so the two halves have to agree: an
   // iss-1.2 under chapter three is exactly what the numbering rules out.
   { name: "issue id naming another chapter", mutate: (m) => (m.issues[0].id = "iss-1.2"), expectError: "that chapter's sequence" },

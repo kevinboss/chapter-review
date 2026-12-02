@@ -149,6 +149,11 @@
           "type": "string",
           "format": "date-time",
           "description": "When the finding was first recorded. Set by `chapter-review issue add` and carried across regeneration unchanged, so it dates the observation rather than the manifest. Never author it; absent on findings recorded before this was stamped."
+        },
+        "url": {
+          "type": "string",
+          "pattern": "^https?://",
+          "description": "Where the finding went once it left the review, such as the pull request comment it was posted as. Set with `chapter-review issue set <id> --url`; the extension shows a button on the finding that opens it."
         }
       }
     },

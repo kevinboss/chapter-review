@@ -14,7 +14,7 @@ import {
 import { aborted, Coalescer } from "./coalesce";
 import { computeDigests, DigestCache } from "./fingerprint";
 import { currentParkName, releasePins, restorePins } from "./git";
-import { isOpen, Manifest, OutdatedManifestError, parseManifest, ReviewedUnit } from "./model";
+import { isOpen, issueLink, Manifest, OutdatedManifestError, parseManifest, ReviewedUnit } from "./model";
 import { ReviewProgress } from "./progress";
 import { checkSkill, installSkill, refreshSkillContext } from "./skillInstaller";
 import { refreshOnSave } from "./snapshotWatch";
@@ -456,6 +456,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     ),
     vscode.commands.registerCommand("chapterReview.openFile", openFile),
     vscode.commands.registerCommand("chapterReview.openIssue", openIssue),
+    vscode.commands.registerCommand("chapterReview.openIssueLink", async (node: IssueNode) => {
+      const href = issueLink(node.issue);
+      if (href !== undefined) {
+        await vscode.env.openExternal(vscode.Uri.parse(href, true));
+      }
+    }),
     vscode.commands.registerCommand("chapterReview.resetProgress", async () => {
       for (const round of state.rounds) {
         round.progress.clear();

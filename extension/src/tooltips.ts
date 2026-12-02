@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import { isOpen, Issue, IssueSeverity } from "./model";
+import { isOpen, Issue, issueLink, IssueSeverity } from "./model";
 
 /**
  * Tooltips for the tree rows.
@@ -27,13 +27,16 @@ const SEVERITY_BACKGROUND: Record<IssueSeverity, string> = {
 
 /**
  * Finding row: severity, id, the full note, and the path the row omits, with its
- * line when it has one. A finding outside the diff adds the change that caused it.
+ * line when it has one. A finding outside the diff adds the change that caused it,
+ * and a linked finding the link.
  */
 export function issueTooltip(issue: Issue, outside: boolean): vscode.MarkdownString {
   const at = issue.line === undefined ? issue.path : `${issue.path}:${String(issue.line)}`;
   const where = `\`${escapeHtml(at)}\`${outside ? " · outside the diff" : ""}`;
   const cause = issue.cause && `caused by \`${escapeHtml(issue.cause.path)}\``;
-  return tooltip([header(issue), escapeHtml(issue.note), where, cause]);
+  const href = issueLink(issue);
+  const link = href !== undefined && `[Open link](<${href}>)`;
+  return tooltip([header(issue), escapeHtml(issue.note), where, cause, link]);
 }
 
 /** Chapter row: the id the CLI takes, then the chapter's own summary. */

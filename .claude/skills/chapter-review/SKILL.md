@@ -23,11 +23,9 @@ Commands: `write [file] [--dry-run]` installs a partition draft, `issue add|set|
 
 ## Steps
 
-1. **Resolve refs, then confirm the base is fresh.** `base` = default branch (check `git symbolic-ref refs/remotes/origin/HEAD`; if this errors for any reason — no origin remote, or an origin that never ran `remote set-head`, which both report `not a symbolic ref` — fall back to `main`, then `master`, taking the first that `git rev-parse --verify` actually resolves rather than assuming it exists), `head` = current branch, `headSha = git rev-parse HEAD`. `base` and `head` are ref names, `headSha` is a full SHA.
+1. **Resolve refs and confirm the base is fresh.** Run `chapter-review base-check` with no base. It resolves the default branch itself: the tracking ref `origin/HEAD` points at (such as `origin/main`, which is what a PR merges into), or without one the local `main`, then `master`. Take `base` from its answer, and pass a base only when the user names one. `head` = current branch, `headSha = git rev-parse HEAD`. `base` and `head` are ref names, `headSha` is a full SHA.
 
-   **Keep the `origin/` prefix when `origin/HEAD` resolved it.** Strip only `refs/remotes/`, so `refs/remotes/origin/main` → `base = "origin/main"`, not the local `main`: the tracking ref is what a PR merges into, and it's what a bare `base-check` resolves, so recording it keeps base-check judging the ref you diff against. Only the fallback chain yields a bare local name, having no tracking ref to prefer.
-
-   Before taking the diff, run `chapter-review base-check` (pass your resolved base, or omit it to let the command resolve it the same way). A stale base is the classic footgun: an unfetched `origin/main` pushes the merge base back to an old fork point, so the diff fills with commits already merged to main. Branch on its `action`:
+   `base-check` also tells you whether the base is fresh. A stale base is the classic footgun: an unfetched `origin/main` pushes the merge base back to an old fork point, so the diff fills with commits already merged to main. Branch on its `action`:
    - `"ok"` — proceed. If `remoteReachable` is `false` (remote unreachable) or `null` (no origin), the remote check was skipped: proceed, and **say so in your reply to the user**. That is the one reporting duty on the happy path. Only an `"ok"` carries `round`, the review round the next `write` makes:
      - `number`: 1 on a first review, one more for each push reviewed since.
      - `new`: true when the write starts this round, a first review included; false when the head has not moved since the last write, so you are re-partitioning.
@@ -35,7 +33,7 @@ Commands: `write [file] [--dry-run]` installs a partition draft, `issue add|set|
      - `chapters`: on a later round, the chapter ids used so far, to reuse. See [Regenerating](#regenerating-the-branch-moved).
    - `"switch"` — a fresher local base exists. Set `base = suggestedBase` and continue; it's a local ref with no fetch, so don't ask, just mention the switch in your reply. ("Your reply" throughout means prose back to the user, not the manifest's `summary` field.)
    - `"fetch"` — `origin/<branch>` is unfetched. Ask the user, in prose, whether to `git fetch` and regenerate against the fresh fork point or proceed against the stale base. Fetch only on their go-ahead.
-   - `"unresolved"` — nothing resolved. Don't re-run the resolution above; that chain is what failed. Ask the user in prose, listing local branches that aren't `head`. If there genuinely is no other branch, say so and use the root commit (`git rev-list --max-parents=0 HEAD`) as `mergeBase`, recording that `base` so the reviewer sees what the diff was taken against.
+   - `"unresolved"` — nothing resolved. Don't resolve a base by hand, since `base-check` already tried `origin/HEAD`, `main` and `master`. Ask the user in prose, listing local branches that aren't `head`. If there genuinely is no other branch, say so and use the root commit (`git rev-list --max-parents=0 HEAD`) as `mergeBase`, recording that `base` so the reviewer sees what the diff was taken against.
 
    **Then choose what to review**, from `openChanges` (files with uncommitted changes, untracked ones included) and `branchCommits` (the branch's own commits) in the same answer. An argument on the invocation settles it: `open` reviews the open changes, `branch` the branch's commits, `all` both together. When the side it names is empty, say so rather than reviewing the other one. Without an argument:
    - `openChanges` is 0: review the branch, as the rest of these steps describe.
@@ -54,6 +52,7 @@ Commands: `write [file] [--dry-run]` installs a partition draft, `issue add|set|
 
    Chapters must be self-contained: the reviewer should see a change *and* what it means in one sitting.
    - Don't split an abstraction from its implementation and wiring. An interface, its first implementation, and the injection sites are one chapter unless each is genuinely large.
+   - Test code that only follows the new wiring, such as a test whose one change is passing the new dependency to a constructor, goes in the tests chapter, which step 6 places after the core change. The core chapter reads complete without it, and the tests chapter is where the reviewer checks what the tests cover.
    - When the branch replaces X with Y, keep the removal of X visible: either one "replace X with Y" chapter, or a "remove X" chapter directly next to the "add Y" chapter. Never tuck the deletion of X into a chapter whose title is about Y's wiring.
    - **A lone renamed call-site stays with the substantive change.** When one file carries both a substantive change and a single renamed call-site, that hunk belongs where the substance is. Only pull call-sites into the rename chapter when the rename is that file's main change. So a rename rippling across files is its own chapter, but never split a file just to relocate one call-site out of it. Keeping the call-site usually leaves that file wholly inside one chapter, and a wholly-owned file **omits `hunks` entirely** even when the diff shows several — don't enumerate ranges you don't need to split on (see [COMMANDS.md](COMMANDS.md#schema)). Granularity is not a free choice: flipping a file between whole-file and hunk-split re-keys the reviewer's checkmarks on it, so decide it by this rule and keep the decision stable across regenerations. Noise overrides all of this, and you don't need step 4 to settle it: when a file carries one real hunk plus one pure-autoformat or generated hunk, split it — real hunk to its chapter, noise hunk to `unassigned` with a `reason` — even though that means enumerating ranges. Quarantining noise is not "relocating a call-site", so the two rules never actually compete. If the rename chapter ends up holding only the renamed file itself and no call-sites, keep it — a one-file rename chapter is fine, and its `description` should say where the call-sites went ("call-sites travel with their own chapters").
    - A chapter whose files can't be understood without opening a later chapter is mis-cut.
@@ -159,8 +158,27 @@ It starts when the reviewer says they are done reading ("done with the files", "
 Wait for that signal: a focus that wanders into another chapter's file is usually a look for context, not a switch.
 Run `chapter-review issue list` and take the chapter's open findings in id order, the ones added during reading included.
 Present one finding per message: where it sits and the mechanism, against the code as it is now.
-Then wait for the reviewer's decision and apply it before moving on: keep it open as written, revise it (`issue set`), `verify` or `unverify` it, `resolve` it, or `rm` it.
+Then wait for the reviewer's decision and apply it before moving on: keep it open as written, revise it (`issue set`), `verify` or `unverify` it, `resolve` it, `rm` it, or post it to the pull request, which resolves it once the comment is up (see below).
 When the last one is settled, say the chapter is done and name the next chapter, whose reading phase starts next.
+
+**Posting a finding.**
+A reviewer often settles a finding by posting it on the branch's pull request, so the author meets it where they work.
+Take the platform from the remote the branch pushes to (`git remote -v`), and use the CLI or tool the session has for that host, such as `gh` for GitHub, `glab` for GitLab, `az repos` for Azure DevOps, or a Bitbucket tool.
+When the session has none, or the host is one you don't recognize, say so and hand over the comment text for the reviewer to paste.
+Look up the open pull request for `head`, and when there is none, say so rather than opening one.
+Write the comment for the PR author, who has never seen this review: it explains the problem and its mechanism on its own and leaves out the `iss-` id and the chapter, which mean nothing outside the review.
+Write it in the language the pull request is discussed in, and follow whatever house style the reviewer's instructions set for review comments.
+Show the draft and post only on the reviewer's go-ahead, since a posted comment notifies people and stays in the thread's history.
+Post it inline on the finding's `path` and `line`, on the new side of the diff.
+That line counts at the review's `headSha`, so check that the pull request's head is that commit, and when it has moved on, re-find the line in the file at the pull request's head before posting.
+A finding with no line, or one whose line the platform refuses because it lies outside the pull request's diff, goes in as a general comment that names `path:line`.
+Once the platform confirms the comment, record its link and resolve the finding in one call, `issue set <id> --url <link> --status resolved`, and give the reviewer the link too.
+The pull request thread now tracks the finding, and keeping it open here as well would track it twice.
+The extension shows a button on the finding that opens the comment.
+When posting fails, the finding stays open.
+When the reviewer asks to post several findings at once, show all the drafts together, and one go-ahead covers them.
+Record and resolve each finding as its own comment lands, so a failure partway leaves exactly the unposted ones open.
+A worktree review has no pull request for its open changes, so the option doesn't come up there.
 
 **Findings that land behind you.**
 A finding added while reading chapter 4 that belongs to the finished chapter 2 would never get a findings phase of its own.
@@ -192,7 +210,7 @@ Example: the user asks "what's wrong here?" and the focus points at `foo/bar.ts`
 
 On request, add or revise findings with `chapter-review issue add` / `issue set <id>` / `resolve <id>` / `reopen <id>` / `verify <id>` / `unverify <id>` / `rm <id>`; each validates and installs on its own. Step 7's one-problem-per-finding rule holds here too: a question that surfaces two problems in one file yields two `add` calls, and when the user asks about a finding that already bundles two, `issue set` the note down to one problem and `add` the other separately rather than leaving the pair on one severity. This is where a suspected finding gets closed out: `issue verify` one whose premise now holds, `issue rm` one that didn't. To send the reviewer back to something, `chapter-review uncheck --path P` drops its checkmark. The focus is transient state owned by the extension; read it with `chapter-review focus`, never write it.
 
-**`iss-` findings are local; acting on them is out of scope.** `chapter-review issue` is the skill's own finding list for this branch, filled as you read the diff and whenever the user later asks (regeneration included, via the re-read pointers above). What a reviewer does with a finding, opening a PR comment, filing a tracker issue, fixing the code, or writing a report, is downstream and out of scope here. So a request to draft a PR comment or file a tracker issue produces a deliverable for that external system; despite the shared word "issue", it does not add an `iss-` entry.
+**`iss-` findings are the review's own list.** `chapter-review issue` is the skill's own finding list for this branch, filled as you read the diff and whenever the user later asks (regeneration included, via the re-read pointers above). Posting a finding to the pull request is part of the findings phase (see [Walking the chapters](#walking-the-chapters)). Anything else a reviewer does with a finding, filing a tracker issue, fixing the code, or writing a report, is downstream and out of scope here. So a request to draft a PR comment that no recorded finding stands behind, or to file a tracker issue, produces a deliverable for that external system. Despite the shared word "issue", it does not add an `iss-` entry.
 
 ## Installing in another repo
 

@@ -156,6 +156,24 @@ suite("chapter tree", () => {
       );
     }));
 
+  test("only a finding with a web link gets the link button", () =>
+    withFixture(async (fx) => {
+      const linked: Manifest = {
+        ...fx.manifest,
+        issues: [
+          { id: "iss-2.1", round: 1, path: "b.txt", chapterId: "ch-2", severity: "low", note: "posted", url: "https://github.com/o/r/pull/7#discussion_r1" },
+          { id: "iss-2.2", round: 1, path: "b.txt", chapterId: "ch-2", severity: "low", note: "local" },
+          { id: "iss-2.3", round: 1, path: "b.txt", chapterId: "ch-2", severity: "low", note: "odd", url: "command:workbench.action.quit" },
+        ],
+      };
+      const { provider } = await wire(fx, linked);
+      const issues = provider.getChildren(provider.getChildren()[1]).filter((n) => n.kind === "issue");
+      assert.deepEqual(
+        issues.map((n) => provider.getTreeItem(n).contextValue),
+        ["linkedIssue", undefined, undefined]
+      );
+    }));
+
   test("a finding outside the diff sits under its cause's chapter and says so", () =>
     withFixture(async (fx) => {
       const outside: Manifest = {

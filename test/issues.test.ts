@@ -191,6 +191,36 @@ test("issue set refuses a path that is not in the diff, and a call with no field
   });
 });
 
+test("issue set records a link with the resolve, lists it, and clears it with an empty --url", () => {
+  withWrittenRepo((repo) => {
+    cli(["issue", "add", "--path", "b.txt", "--severity", "low", "--note", "posted"], { cwd: repo.dir });
+    const link = "https://git.example.com/group/repo/-/merge_requests/7#note_42";
+
+    const posted = cli(["issue", "set", "iss-2.1", "--url", link, "--status", "resolved"], { cwd: repo.dir });
+    assert.equal(posted.code, 0, posted.all);
+    assert.equal(repo.readManifest().issues?.[0].url, link);
+    assert.equal(repo.readManifest().issues?.[0].status, "resolved");
+    assert.match(cli(["issue", "list"], { cwd: repo.dir }).out, /^ {4}https:\/\/git\.example\.com\/.*#note_42$/m);
+
+    const cleared = cli(["issue", "set", "iss-2.1", "--url", ""], { cwd: repo.dir });
+    assert.equal(cleared.code, 0, cleared.all);
+    assert.equal(repo.readManifest().issues?.[0].url, undefined);
+    assert.ok(!("url" in (repo.readManifest().issues?.[0] ?? {})), "a cleared link leaves no key behind");
+  });
+});
+
+test("issue set refuses a link that is not http or https", () => {
+  withWrittenRepo((repo) => {
+    cli(["issue", "add", "--path", "b.txt", "--severity", "low", "--note", "posted"], { cwd: repo.dir });
+    for (const bad of ["file:///etc/passwd", "command:workbench.action.quit", "not a url"]) {
+      const r = cli(["issue", "set", "iss-2.1", "--url", bad], { cwd: repo.dir });
+      assert.equal(r.code, 1, r.all);
+      assert.match(r.err, /--url must be an http or https URL/);
+    }
+    assert.equal(repo.readManifest().issues?.[0].url, undefined);
+  });
+});
+
 test("issue set drops a hunk that belonged to the path it moved off, and says so", () => {
   withWrittenRepo((repo) => {
     cli(

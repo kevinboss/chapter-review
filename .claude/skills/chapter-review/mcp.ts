@@ -104,6 +104,7 @@ const issueFlags = (args: Args): string[] => [
   ...flag("--old-path", optString(args, "old_path")),
   ...flag("--status", optString(args, "status")),
   ...flag("--line", optLine(args)),
+  ...flag("--url", optString(args, "url")),
   ...causeFlags(args),
 ];
 
@@ -144,6 +145,11 @@ const ISSUE_FIELDS = {
   chapter: { type: "string", pattern: "^ch-[0-9]+$", description: "Owning chapter, e.g. ch-2." },
   hunk: HUNK,
   old_path: { type: "string", description: "The path before a rename." },
+  url: {
+    type: "string",
+    description:
+      "An http(s) link to where the finding was posted, such as its pull request comment; the extension shows a button that opens it. An empty string clears it.",
+  },
 };
 
 const TOOLS: Tool[] = [
