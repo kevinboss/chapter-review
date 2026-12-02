@@ -4,6 +4,15 @@ All notable changes to the Chapter Review extension are documented here. The
 format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 project uses [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.18.0] - 2026-12-02
+
+### Added
+- A finding can link to where it was posted, such as its pull request comment. A linked finding shows a button that opens the link, and its tooltip offers the link too.
+- When walking the findings, the skill can post one to the branch's pull request on GitHub, GitLab, Azure DevOps or Bitbucket, then record the link and resolve the finding.
+
+### Changed
+- The skill files a test change that only follows new wiring under the tests chapter, and takes the base branch straight from `base-check`.
+
 ## [0.16.2] - 2026-11-26
 
 ### Changed
@@ -238,6 +247,7 @@ project uses [semantic versioning](https://semver.org/spec/v2.0.0.html).
 - Skill installer: the extension bundles the chapter-review skill and installs
   it into your coding agent, consent-gated.
 
+[0.18.0]: https://github.com/kevinboss/chapter-review/releases/tag/v0.18.0
 [0.16.2]: https://github.com/kevinboss/chapter-review/releases/tag/v0.16.2
 [0.16.1]: https://github.com/kevinboss/chapter-review/releases/tag/v0.16.1
 [0.16.0]: https://github.com/kevinboss/chapter-review/releases/tag/v0.16.0
