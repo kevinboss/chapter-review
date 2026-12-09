@@ -1,7 +1,8 @@
 // Review rounds. The first write on a branch partitions the whole branch; once
 // the author pushes and the head moves, the next write starts a new round that
-// partitions only what changed since the previous one. Earlier rounds stay
-// readable under rounds/<n>/, each with the checkmarks made in it.
+// partitions only what changed since the previous one, unless `repin` moves the
+// current round to the new head. Earlier rounds stay readable under
+// rounds/<n>/, each with the checkmarks made in it.
 
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync } from "node:fs";
@@ -33,15 +34,18 @@ export interface RoundBase {
 /**
  * Which round a write of branch `head` at `headSha` makes, given the manifest
  * now installed. Same head as before: the same round, re-partitioned. Another
- * branch, or none yet: round 1 over the whole branch. Otherwise the next round,
- * diffed from the previous head, replayed onto the new merge base when the author
- * rebased, so the round holds the author's changes and not the base's.
+ * branch, or none yet: round 1 over the whole branch. A moved head with
+ * `keepRound` (a `repin`): the same round, moved to the new head. Otherwise the
+ * next round, diffed from the previous head, replayed onto the new merge base
+ * when the author rebased, so the round holds the author's changes and not the
+ * base's.
  */
 export function roundBase(
   prior: Manifest | null,
   head: string,
   headSha: string,
-  mergeBase: string
+  mergeBase: string,
+  keepRound = false
 ): RoundBase {
   if (prior?.head !== head) {
     return { round: 1, fresh: true, fromSha: mergeBase, replayConflicts: [] };
@@ -56,11 +60,68 @@ export function roundBase(
           replayConflicts: prior.replayConflicts ?? [],
         };
   }
+  if (keepRound) {
+    return { round: prior.round, fresh: false, ...roundStart(prior, mergeBase) };
+  }
   const round = prior.round + 1;
   if (sameCommit(prior.mergeBase, mergeBase)) {
     return { round, fresh: true, fromSha: prior.headSha, replayConflicts: [] };
   }
-  return { round, fresh: true, ...replayOnto(prior.headSha, prior.mergeBase, mergeBase) };
+  return { round, fresh: true, ...roundReplay(prior.headSha, prior.mergeBase, mergeBase) };
+}
+
+/**
+ * Where `prior`'s round starts once its head sits on `mergeBase`. In round 1
+ * that is the merge base itself. Later it is the round's own start replayed onto
+ * the merge base, so the round still holds only its own changes.
+ */
+function roundStart(prior: Manifest, mergeBase: string): { fromSha: string; replayConflicts: string[] } {
+  if (prior.round === 1) return { fromSha: mergeBase, replayConflicts: [] };
+  if (sameCommit(prior.mergeBase, mergeBase)) {
+    return { fromSha: prior.fromSha, replayConflicts: prior.replayConflicts ?? [] };
+  }
+  return roundReplay(prior.fromSha, prior.mergeBase, mergeBase);
+}
+
+function roundReplay(oldHead: string, oldBase: string, newBase: string): { fromSha: string; replayConflicts: string[] } {
+  const replayed = replayOnto(oldHead, oldBase, newBase);
+  if (replayed !== undefined) return replayed;
+  console.error(
+    `chapter-review: could not replay ${short(oldHead) ?? oldHead} onto the new merge base, ` +
+      "so this round is diffed from the previous head as it was and also shows what the base changed."
+  );
+  return { fromSha: oldHead, replayConflicts: [] };
+}
+
+/**
+ * `prior`'s head as it reads on `mergeBase`: the head itself when the base did
+ * not move, otherwise the head replayed onto it. Diffing it against the new head shows what
+ * the author's new commits changed, without the base's changes.
+ */
+export function headOnBase(prior: Manifest, mergeBase: string): string {
+  if (sameCommit(prior.mergeBase, mergeBase)) return prior.headSha;
+  const replayed = replayOnto(prior.headSha, prior.mergeBase, mergeBase);
+  if (replayed !== undefined) return replayed.fromSha;
+  console.error(
+    `chapter-review: could not replay ${short(prior.headSha) ?? prior.headSha} onto the new merge base, ` +
+      "so the diff of the new commits in the report also shows what the base changed."
+  );
+  return prior.headSha;
+}
+
+/**
+ * Whether `headSha` holds exactly the tree of `prior`'s head replayed onto
+ * `mergeBase`, as after a rebase or an amend that changed none of the branch's
+ * content. A replay that conflicts never counts: the author resolved something.
+ */
+export function sameChanges(prior: Manifest, headSha: string, mergeBase: string): boolean {
+  const tree = gitTry("rev-parse", `${headSha}^{tree}`);
+  if (tree === undefined) return false;
+  if (sameCommit(prior.mergeBase, mergeBase)) {
+    return gitTry("rev-parse", `${prior.headSha}^{tree}`) === tree;
+  }
+  const replayed = replayTree(prior.headSha, prior.mergeBase, mergeBase);
+  return replayed?.conflicts.length === 0 && replayed.tree === tree;
 }
 
 function git(args: string[], env: NodeJS.ProcessEnv = process.env): string {
@@ -79,28 +140,17 @@ function git(args: string[], env: NodeJS.ProcessEnv = process.env): string {
  *
  * The commit's identity and dates are fixed, so replaying the same heads again
  * yields the same id: `round` prints it before the partition is built and
- * `write` arrives at it again.
+ * `write` arrives at it again. Undefined when git cannot merge.
  */
 function replayOnto(
   oldHead: string,
   oldBase: string,
   newBase: string
-): { fromSha: string; replayConflicts: string[] } {
-  const merged = spawnSync(
-    "git",
-    ["merge-tree", "--write-tree", "--name-only", "--no-messages", "--merge-base", oldBase, newBase, oldHead],
-    { encoding: "utf8", maxBuffer: GIT_MAX_BUFFER }
-  );
-  if (merged.status !== 0 && merged.status !== 1) {
-    console.error(
-      `chapter-review: could not replay ${short(oldHead) ?? oldHead} onto the new merge base, ` +
-        "so this round is diffed from the previous head as it was and also shows what the base changed."
-    );
-    return { fromSha: oldHead, replayConflicts: [] };
-  }
-  const [mergedTree, ...rest] = merged.stdout.trim().split("\n");
-  const conflicts = merged.status === 1 ? rest.filter((p) => p !== "") : [];
-  const tree = conflicts.length === 0 ? mergedTree : keepOldVersions(mergedTree, oldHead, conflicts);
+): { fromSha: string; replayConflicts: string[] } | undefined {
+  const merged = replayTree(oldHead, oldBase, newBase);
+  if (merged === undefined) return undefined;
+  const { conflicts } = merged;
+  const tree = conflicts.length === 0 ? merged.tree : keepOldVersions(merged.tree, oldHead, conflicts);
   const when = git(["log", "-1", "--format=%cI", oldHead]);
   const env = {
     ...process.env,
@@ -114,6 +164,18 @@ function replayOnto(
   const message = `chapter-review: ${oldHead} replayed onto ${newBase}`;
   const fromSha = git(["commit-tree", tree, "-p", newBase, "-m", message], env);
   return { fromSha, replayConflicts: conflicts };
+}
+
+/** The tree of `oldHead` merged onto `newBase`, and the paths that conflicted. Undefined when git cannot merge. */
+function replayTree(oldHead: string, oldBase: string, newBase: string): { tree: string; conflicts: string[] } | undefined {
+  const merged = spawnSync(
+    "git",
+    ["merge-tree", "--write-tree", "--name-only", "--no-messages", "--merge-base", oldBase, newBase, oldHead],
+    { encoding: "utf8", maxBuffer: GIT_MAX_BUFFER }
+  );
+  if (merged.status !== 0 && merged.status !== 1) return undefined;
+  const [tree, ...rest] = merged.stdout.trim().split("\n");
+  return { tree, conflicts: merged.status === 1 ? rest.filter((p) => p !== "") : [] };
 }
 
 /** `tree` with each of `paths` put back to its version in `oldHead`, or removed if it had none. */

@@ -48,7 +48,7 @@ const str = (draft: Draft, key: string): string | undefined =>
  * falls back to the draft value so the pin is never dropped. generatedAt is
  * stamped to now. Returns notes for any pin git moved off the draft's value.
  */
-export function repinCommits(draft: unknown): string[] {
+export function repinCommits(draft: unknown, keepRound = false): string[] {
   if (!isRecord(draft)) return [];
   const notes: string[] = [];
   const worktree = draft.mode === "worktree";
@@ -95,7 +95,8 @@ export function repinCommits(draft: unknown): string[] {
       continuedReview(priorStateForCarry().prior, head, headSha).prior,
       head,
       headSha,
-      mergeBase
+      mergeBase,
+      keepRound
     );
     draft.round = round;
     draft.fromSha = fromSha;
@@ -300,11 +301,30 @@ export function cmdWrite(argv: string[] = []): void {
     );
   }
 
+  installPartition(draft, { dryRun });
+}
+
+/** What `repin` adds to the write report: where the round moved from, and whether its content changed. */
+export interface RepinReport {
+  from: string;
+  /** True when the branch's changes are the same as at `from`, as after a rebase. */
+  unchanged: boolean;
+  /** `from` as it reads on the new base, to diff against HEAD for the new commits alone. */
+  since?: string;
+}
+
+/**
+ * The install half `write` and `repin` share: re-pin, validate, check coverage,
+ * carry findings and checkmarks, install. A `repin` keeps the installed round,
+ * and installs with coverage gaps for the next `write` to settle.
+ */
+export function installPartition(draft: Draft, opts: { dryRun: boolean; repin?: RepinReport }): void {
+  const { dryRun, repin } = opts;
   assertDraftBelongsHere(draft);
 
   // Pin to the working tree before validating/installing, so the manifest that
   // lands matches what the extension will compare it against.
-  const repinned = repinCommits(draft);
+  const repinned = repinCommits(draft, repin !== undefined);
 
   // Refuse an invalid draft here rather than leaning on installManifest to catch
   // it later. Carrying walks the draft's chapters and file entries, so it needs a
@@ -319,8 +339,8 @@ export function cmdWrite(argv: string[] = []): void {
     for (const e of draftCheck.errors) console.error(`  - ${e}`);
     process.exit(1);
   }
-  const coverage = assertCoversDiff(draft);
-  installDraft(draft, repinned, dryRun, coverage);
+  const coverage = assertCoversDiff(draft, repin !== undefined);
+  installDraft(draft, repinned, dryRun, coverage, repin);
 }
 
 /**
@@ -332,16 +352,17 @@ export function cmdWrite(argv: string[] = []): void {
  * Skipped, with a warning, when git cannot produce the diff: a coverage check
  * that cannot run must not block a write that is otherwise valid. Returns whether
  * the check actually ran, so a --dry-run can say which of the two happened rather
- * than leaving the caller to read silence as success.
+ * than leaving the caller to read silence as success. A `repin` gets the gaps
+ * back instead of a refusal.
  */
-function assertCoversDiff(manifest: Manifest): boolean {
+function assertCoversDiff(manifest: Manifest, repinning: boolean): Coverage {
   const diffText = roundDiff(manifest.fromSha, manifest.headSha);
   if (diffText === undefined) {
     console.error(
       "chapter-review: could not read the diff, so coverage was not checked; " +
         "verify yourself that every hunk is claimed."
     );
-    return false;
+    return { checked: false, gaps: [] };
   }
   // Nothing to review is not a review. A branch level with its base produces an
   // empty partition that is technically valid, and installing it replaced a real
@@ -351,17 +372,21 @@ function assertCoversDiff(manifest: Manifest): boolean {
     die(
       manifest.mode === "worktree"
         ? "chapter-review: the working tree has no open changes to review, so there is nothing to partition."
+        : repinning && manifest.round > 1
+        ? `chapter-review: round ${String(manifest.round)} holds no changes at the new head ` +
+            `(${short(manifest.fromSha) ?? ""}..${short(manifest.headSha) ?? ""} is empty), so there is nothing to re-pin it to.`
         : manifest.round === 1
         ? `chapter-review: ${manifest.head} has no changes against ${manifest.base}, ` +
             "so there is nothing to partition.\n" +
             "  Check you are on the branch you meant to review, and that the base is right."
         : `chapter-review: nothing changed since round ${String(manifest.round - 1)} ` +
             `(${short(manifest.fromSha) ?? ""}..${short(manifest.headSha) ?? ""} is empty), ` +
-            "so there is no new round to partition."
+            "so there is no new round to partition.\n" +
+            `  If the author only rebased, \`chapter-review repin\` moves round ${String(manifest.round - 1)} to the new head.`
     );
   }
   const errors = coverageErrors(manifest, diffText);
-  if (errors.length === 0) return true;
+  if (errors.length === 0 || repinning) return { checked: true, gaps: errors };
   console.error("chapter-review: change refused, the partition does not match the diff:");
   for (const e of errors) console.error(`  - ${e}`);
   console.error(
@@ -376,6 +401,11 @@ function assertCoversDiff(manifest: Manifest): boolean {
   process.exit(1);
 }
 
+interface Coverage {
+  checked: boolean;
+  gaps: string[];
+}
+
 function openFindings(m: Manifest): string {
   const n = issuesOf(m).filter((i) => i.status !== "resolved").length;
   return `${String(n)} open finding${n === 1 ? "" : "s"}`;
@@ -386,7 +416,8 @@ function installDraft(
   asManifest: Manifest,
   repinned: string[],
   dryRun: boolean,
-  coverageChecked: boolean
+  coverage: Coverage,
+  repin: RepinReport | undefined
 ): void {
   const priorExisted = existsSync(manifestPath());
   const { prior: installed, fromBackup } = priorStateForCarry();
@@ -473,7 +504,9 @@ function installDraft(
     kept: carriedReviewed,
     gone: reviewedGone,
     merged: reviewedMerged,
-  } = carryReviewed(priorReviewed, asManifest, prior);
+  } = carryReviewed(priorReviewed, asManifest, prior, (fromPath, toPath, line) =>
+    lineMover(prior, fromPath, toPath, line)
+  );
 
   // Report how many chapter ids carried over, so an accidental full rebuild
   // (which churns ids and checkmarks) is visible rather than silent.
@@ -536,6 +569,17 @@ function installDraft(
         ? "the open changes alone"
         : "the branch with its open changes";
       console.log(`  a review of the working tree: ${scope}${sameBranch ? ", re-partitioned" : ""}`);
+    } else if (repin !== undefined) {
+      const n = String(asManifest.round);
+      const moved = `${short(repin.from) ?? ""} -> ${short(asManifest.headSha) ?? ""}`;
+      console.log(
+        repin.unchanged
+          ? `  round ${n} re-pinned (${moved}): the branch's changes are the same, so there is nothing new to review`
+          : `  round ${n} moved to the new head (${moved}), its partition as it was`
+      );
+      if (repin.since !== undefined) {
+        console.log(`  what the new commits changed: git diff -M ${short(repin.since) ?? ""}..HEAD`);
+      }
     } else {
       console.log(
         sameBranch
@@ -571,11 +615,19 @@ function installDraft(
     }
     // On both paths, so the dry run and the real write print the same report and
     // a missing verdict never reads as a skipped check.
-    console.log(
-      coverageChecked
-        ? "  coverage: every hunk in the diff is claimed"
-        : "  coverage: NOT checked (the diff could not be read)"
-    );
+    if (coverage.gaps.length > 0) {
+      console.log(
+        `  coverage: ${String(coverage.gaps.length)} gap${coverage.gaps.length === 1 ? "" : "s"} at the new head, ` +
+          "for the next `write` of this round to settle:"
+      );
+      for (const g of coverage.gaps) console.log(`    - ${g}`);
+    } else {
+      console.log(
+        coverage.checked
+          ? "  coverage: every hunk in the diff is claimed"
+          : "  coverage: NOT checked (the diff could not be read)"
+      );
+    }
     const { headSha, mergeBase } = asManifest;
     if (headSha) {
       console.log(
@@ -680,5 +732,7 @@ function installDraft(
   if (carriedReviewed.length > 0 || priorReviewed.length > 0) {
     writeProgress(carriedReviewed);
   }
-  syncPins(roundCommits([...earlierRounds(), finalManifest]));
+  const pinned = roundCommits([...earlierRounds(), finalManifest]);
+  if (repin?.since !== undefined) pinned.add(repin.since);
+  syncPins(pinned);
 }

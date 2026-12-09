@@ -13,6 +13,7 @@ import { cmdIssue } from "./cmd-issue.ts";
 import { cmdParked } from "./cmd-parked.ts";
 import { cmdUncheck } from "./cmd-uncheck.ts";
 import { cmdWrite } from "./cmd-write.ts";
+import { cmdRepin } from "./cmd-repin.ts";
 
 function usage(code: number): never {
   console.error(
@@ -28,6 +29,7 @@ function usage(code: number): never {
       "  parked [drop <name>]      list the branch reviews a worktree review parked, or drop one",
       "  write [file] [--dry-run]  validate a partition draft, then install it (stdin if no file)",
       "                            --dry-run reports the counts and changes nothing",
+      "  repin [--dry-run]         move the installed round to HEAD without a new partition",
       "  uncheck <flags>           clear a review checkmark (--path [--hunk]) so it re-reads",
       "  issue add    <flags>      record a finding (--path --severity --note [--confidence --chapter --hunk --old-path])",
       "  issue set    <id> <flags> revise a finding",
@@ -61,6 +63,9 @@ export function main(argv: string[]): void {
       break;
     case "write":
       cmdWrite(rest);
+      break;
+    case "repin":
+      cmdRepin(rest);
       break;
     case "uncheck":
       cmdUncheck(rest);

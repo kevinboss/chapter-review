@@ -5,7 +5,7 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { die, errorMessage, isArray, isRecord, tryReadJson, withoutUndefined } from "./util.ts";
-import { manifestPath, progressPath } from "./git.ts";
+import { manifestPath, progressPath, sameCommit } from "./git.ts";
 import { isManifest, MANIFEST_VERSION, validateManifest } from "./validate.ts";
 import type { Cause, FileEntry, Hunk, Issue, Manifest, ManifestStats, MovedLine, Progress, ReviewedUnit } from "./types.ts";
 /**
@@ -377,7 +377,7 @@ export function carryIssues(
       ? !pathInManifest(prior, issue.path)
       : issue.line !== undefined && issue.hunk === undefined && issue.oldPath === undefined;
     const inDiff = currentPathFor(newManifest, issue.path, prior);
-    const crossing = prior?.round !== newManifest.round;
+    const crossing = !sameOldSide(prior, newManifest);
     const placed =
       inDiff !== undefined
         ? { ...placeInDiff(issue, inDiff, newManifest, moveLine, crossing), entered: wasOutside }
@@ -433,6 +433,29 @@ export function claimedRangeAt(manifest: Manifest, p: string, line: number): Hun
     .find((h) => line >= h.newStart && line < h.newStart + h.newLines);
 }
 
+/**
+ * Whether a range recorded against `prior` is numbered the same way on the old
+ * side in `next`. It is when both are the same round diffed from the same commit.
+ * A new round, or a round moved onto a rebased base, numbers the old side
+ * differently.
+ */
+function sameOldSide(prior: Manifest | null | undefined, next: Manifest): boolean {
+  return prior?.round === next.round && sameCommit(prior.fromSha, next.fromSha);
+}
+
+/**
+ * Finds the claimed range that a range from another diff became. `start` is
+ * where the range's first new line went. A range that only removes lines has no
+ * new line, so it is matched on the line it sits after.
+ */
+function rangeFollowing(manifest: Manifest, p: string, stored: Hunk, start: number): Hunk | undefined {
+  if (stored.newLines > 0) return claimedRangeAt(manifest, p, start);
+  return allEntries(manifest)
+    .filter((f) => f.path === p)
+    .flatMap((f) => f.hunks ?? [])
+    .find((h) => h.newLines === 0 && h.newStart === start);
+}
+
 /** Where a carried finding lands, and what about the move the caller must report. */
 interface Placement {
   path: string;
@@ -467,8 +490,8 @@ function placeInDiff(
   const hunk =
     moved !== undefined
       ? claimedRangeAt(manifest, path, moved.line)
-      : rangeStart !== undefined
-        ? claimedRangeAt(manifest, path, rangeStart)
+      : rangeStart !== undefined && issue.hunk !== undefined
+        ? rangeFollowing(manifest, path, issue.hunk, rangeStart)
         : issue.hunk === undefined
           ? undefined
           : rekey(manifest, path, issue.hunk);
@@ -681,12 +704,21 @@ function rekey(manifest: Manifest, path: string, stored: Hunk): Hunk {
  * progress by content digest is for. The digest itself travels unchanged and
  * still decides the outcome: identical content stays ticked, changed content
  * re-opens.
+ *
+ * When the round moved onto a rebased base its old side is numbered anew, so a
+ * range is found again through where its first new line went (`moveLine`).
  */
 export function carryReviewed(
   oldReviewed: ReviewedUnit[],
   newManifest: Manifest,
-  prior?: Manifest | null
+  prior?: Manifest | null,
+  moveLine?: (fromPath: string, toPath: string, line: number) => MovedLine
 ): { kept: ReviewedUnit[]; gone: number; merged: number } {
+  const follow =
+    moveLine !== undefined && prior !== null && prior !== undefined && !sameOldSide(prior, newManifest)
+      ? (from: string, to: string, stored: Hunk): Hunk =>
+          rangeFollowing(newManifest, to, stored, moveLine(from, to, stored.newStart).line) ?? stored
+      : undefined;
   const out: ReviewedUnit[] = [];
   const taken = new Set<string>();
   // Two ways a checkmark stops existing, reported apart: its path really left
@@ -700,7 +732,12 @@ export function carryReviewed(
       counts.gone += 1;
       continue;
     }
-    const hunk = u.hunk === undefined ? undefined : rekey(newManifest, path, u.hunk);
+    const hunk =
+      u.hunk === undefined
+        ? undefined
+        : follow !== undefined
+          ? follow(u.path, path, u.hunk)
+          : rekey(newManifest, path, u.hunk);
     // Two old ranges can land on one new range when hunks merge; the first wins.
     const key = `${path}\0${hunk ? `${hunk.oldStart},${hunk.oldLines},${hunk.newStart},${hunk.newLines}` : ""}`;
     if (taken.has(key)) {

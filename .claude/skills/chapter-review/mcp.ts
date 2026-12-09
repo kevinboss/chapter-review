@@ -209,7 +209,7 @@ const TOOLS: Tool[] = [
     properties: {
       draft: { type: "object", description: "The partition draft (chapters, unassigned, meta; no issues)." },
       file: { type: "string", description: "Path to a draft file, absolute or relative to `repo`." },
-      dry_run: { type: "boolean", description: "Run every check and print the report, install nothing." },
+      dry_run: { type: "boolean", description: "Run every check and print the report without installing anything." },
     },
     required: [],
     invocation: (a) => {
@@ -223,6 +223,17 @@ const TOOLS: Tool[] = [
         ? { args: ["write", ...dryRun], input: JSON.stringify(draft) }
         : { args: ["write", file, ...dryRun] };
     },
+  },
+  {
+    name: "repin",
+    description:
+      "Move the installed round to HEAD without a new partition, after a rebase or after commits pushed mid-review. Same as `chapter-review repin [--dry-run]`.",
+    readOnly: false,
+    properties: {
+      dry_run: { type: "boolean", description: "Run every check and print the report without installing anything." },
+    },
+    required: [],
+    invocation: (a) => ({ args: ["repin", ...(optBoolean(a, "dry_run") === true ? ["--dry-run"] : [])] }),
   },
   {
     name: "uncheck",

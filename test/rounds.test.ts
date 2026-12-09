@@ -5,10 +5,19 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { cli, draft, parseJsonAs, readJsonAs, type TestRepo, withWrittenRepo } from "./helpers.ts";
-import type { Chapter, Manifest } from "../.claude/skills/chapter-review/types.ts";
+import {
+  cli,
+  draft,
+  OK_CHAPTERS,
+  parseJsonAs,
+  readJsonAs,
+  type TestRepo,
+  withRepo,
+  withWrittenRepo,
+} from "./helpers.ts";
+import type { Chapter, Hunk, Manifest } from "../.claude/skills/chapter-review/types.ts";
 
 interface Round {
   number: number;
@@ -29,6 +38,25 @@ const pins = (repo: TestRepo): string[] =>
     .git("for-each-ref", "--format=%(refname:lstrip=3)", "refs/worktree/chapter-review/")
     .split("\n")
     .filter(Boolean);
+
+const head = (repo: TestRepo): string => repo.git("rev-parse", "HEAD").trim();
+
+const pinsOf = (m: Manifest): { round: number; headSha: string; mergeBase: string; fromSha: string } => ({
+  round: m.round,
+  headSha: m.headSha,
+  mergeBase: m.mergeBase,
+  fromSha: m.fromSha,
+});
+
+const rebaseOntoMovedMain = (repo: TestRepo, file: string, content: string): void => {
+  repo.git("checkout", "-q", "main");
+  writeFileSync(path.join(repo.dir, file), content);
+  repo.git("commit", "-qam", "base moves on");
+  repo.git("checkout", "-q", "feat");
+  repo.git("rebase", "-q", "main");
+};
+
+const repin = (repo: TestRepo): ReturnType<typeof cli> => cli(["repin"], { cwd: repo.dir });
 
 const commitB = (repo: TestRepo, content: string, message: string): Chapter[] => {
   writeFileSync(path.join(repo.dir, "b.txt"), content);
@@ -204,5 +232,200 @@ test("writing a review of a branch again brings its parked review back", () => {
     assert.ok(existsSync(path.join(roundDir(repo, 1), "chapters.json")), "round 1 is back in place");
     assert.ok(!existsSync(path.join(repo.gitDir, "chapter-review-parked", "feat")));
     assert.ok(existsSync(path.join(repo.gitDir, "chapter-review-parked", "other", "chapters.json")));
+  });
+});
+
+test("repin after a rebase that changed nothing of the branch moves round 1 to the new head", () => {
+  withWrittenRepo((repo) => {
+    const add = cli(["issue", "add", "--path", "a.txt", "--line", "5", "--severity", "low", "--note", "L5"], { cwd: repo.dir });
+    assert.equal(add.code, 0, add.all);
+    repo.writeProgress([{ path: "b.txt", digest: "bb22" }]);
+    const before = repo.readManifest();
+    rebaseOntoMovedMain(repo, "doc.md", "# Doc\n\nb.txt says b1, still.\n");
+    const mergeBase = repo.git("merge-base", "main", "HEAD").trim();
+
+    const empty = cli(["write"], { cwd: repo.dir, input: JSON.stringify({ ...before, issues: undefined, issueSeq: undefined }) });
+    assert.equal(empty.code, 1, "a new round with nothing in it is still refused");
+    assert.match(empty.err, /nothing changed since round 1 .*\n {2}If the author only rebased, `chapter-review repin` moves round 1 to the new head\./);
+
+    const r = repin(repo);
+    assert.equal(r.code, 0, r.all);
+    assert.match(r.out, /round 1 re-pinned \([0-9a-f]{7} -> [0-9a-f]{7}\): the branch's changes are the same/);
+    assert.match(r.out, /coverage: every hunk in the diff is claimed/);
+    const m = repo.readManifest();
+    assert.deepEqual(pinsOf(m), { round: 1, headSha: head(repo), mergeBase, fromSha: mergeBase });
+    assert.deepEqual(m.chapters, before.chapters);
+    assert.deepEqual(m.unassigned, []);
+    assert.deepEqual(
+      m.issues?.map((i) => ({ line: i.line, chapterId: i.chapterId, round: i.round })),
+      [{ line: 5, chapterId: "ch-2", round: 1 }]
+    );
+    assert.deepEqual(repo.readProgress(), [{ path: "b.txt", digest: "bb22" }]);
+    assert.ok(!existsSync(roundDir(repo, 1)), "no round was archived");
+    assert.deepEqual(
+      (({ number, new: fresh }) => ({ number, fresh }))(nextRound(repo) ?? { number: 0, new: true, fromSha: "", chapters: [] }),
+      { number: 1, fresh: false }
+    );
+    assert.match(repin(repo).out, /Round 1 is already pinned to HEAD/);
+  });
+});
+
+test("repin after a rebase of round 2 diffs it from round 1's head replayed onto the new base", () => {
+  withWrittenRepo((repo) => {
+    assert.equal(cli(["write"], { cwd: repo.dir, input: draft(repo, commitB(repo, "B2\n", "touch b")) }).code, 0);
+    const before = repo.readManifest();
+    const round1Path = path.join(roundDir(repo, 1), "chapters.json");
+    const round1Text = readFileSync(round1Path, "utf8");
+    rebaseOntoMovedMain(repo, "doc.md", "# Doc\n\nb.txt says b1, still.\n");
+    const mergeBase = repo.git("merge-base", "main", "HEAD").trim();
+
+    const r = repin(repo);
+    assert.equal(r.code, 0, r.all);
+    assert.match(r.out, /round 2 re-pinned/);
+    const m = repo.readManifest();
+    assert.deepEqual({ round: m.round, headSha: m.headSha, mergeBase: m.mergeBase }, { round: 2, headSha: head(repo), mergeBase });
+    assert.notEqual(m.fromSha, before.fromSha);
+    assert.equal(repo.git("rev-parse", `${m.fromSha}^`).trim(), mergeBase);
+    assert.equal(repo.git("diff", "--name-only", m.fromSha, "HEAD").trim(), "b.txt", "still only round 2's own change");
+    assert.equal(readFileSync(round1Path, "utf8"), round1Text, "round 1 is untouched");
+    const round1 = readJsonAs<Manifest>(round1Path);
+    const pinned = new Set(pins(repo));
+    for (const sha of [round1.mergeBase, round1.fromSha, round1.headSha, m.fromSha, m.headSha]) {
+      assert.ok(pinned.has(sha), `${sha} stays pinned`);
+    }
+  });
+});
+
+test("repin after a base that edited a reviewed file moves ranges, findings and checkmarks with their lines", () => {
+  withWrittenRepo((repo) => {
+    const top: Hunk = { oldStart: 2, oldLines: 1, newStart: 2, newLines: 1 };
+    const bottom: Hunk = { oldStart: 5, oldLines: 1, newStart: 5, newLines: 1 };
+    const shift = (h: Hunk): Hunk => ({ ...h, oldStart: h.oldStart + 2, newStart: h.newStart + 2 });
+    for (const args of [
+      ["--line", "5", "--note", "on L5"],
+      ["--hunk", "2,1,2,1", "--note", "on the top range"],
+    ]) {
+      const add = cli(["issue", "add", "--path", "a.txt", "--severity", "low", ...args], { cwd: repo.dir });
+      assert.equal(add.code, 0, add.all);
+    }
+    repo.writeProgress([
+      { path: "a.txt", hunk: top, digest: "aa11" },
+      { path: "a.txt", hunk: bottom, digest: "bb22" },
+    ]);
+    rebaseOntoMovedMain(repo, "a.txt", "p1\np2\nl1\nl2\nl3\nl4\nl5\nl6\n");
+
+    const r = repin(repo);
+    assert.equal(r.code, 0, r.all);
+    assert.match(r.out, /round 1 re-pinned/);
+    const m = repo.readManifest();
+    assert.deepEqual(
+      m.chapters.map((c) => c.files.map((f) => ({ path: f.path, hunks: f.hunks }))),
+      [
+        [{ path: "a.txt", hunks: [shift(top)] }],
+        [{ path: "a.txt", hunks: [shift(bottom)] }, { path: "b.txt", hunks: undefined }],
+      ]
+    );
+    assert.deepEqual(
+      m.issues?.map((i) => ({ note: i.note, line: i.line, hunk: i.hunk, chapterId: i.chapterId })),
+      [
+        { note: "on L5", line: 7, hunk: shift(bottom), chapterId: "ch-2" },
+        { note: "on the top range", line: undefined, hunk: shift(top), chapterId: "ch-1" },
+      ]
+    );
+    assert.deepEqual(repo.readProgress(), [
+      { path: "a.txt", hunk: shift(top), digest: "aa11" },
+      { path: "a.txt", hunk: shift(bottom), digest: "bb22" },
+    ]);
+    // The extension digests a range's lines on both sides, so equal lines keep the checkmark.
+    const lineAt = (ref: string, n: number): string => repo.git("show", `${ref}:a.txt`).split("\n")[n - 1];
+    for (const h of [top, bottom]) {
+      assert.equal(lineAt(m.fromSha, h.oldStart + 2), lineAt(repo.mergeBase, h.oldStart));
+      assert.equal(lineAt(m.headSha, h.newStart + 2), lineAt(repo.headSha, h.newStart));
+    }
+  });
+});
+
+test("repin after commits pushed mid-review keeps the round and its partition, and lists the gaps for the next write", () => {
+  withWrittenRepo((repo) => {
+    const add = cli(["issue", "add", "--path", "a.txt", "--line", "5", "--severity", "low", "--note", "L5"], { cwd: repo.dir });
+    assert.equal(add.code, 0, add.all);
+    // L2 is reverted, L5 edited in place, a line appended to a.txt, and c.txt added.
+    writeFileSync(path.join(repo.dir, "a.txt"), "l1\nl2\nl3\nl4\nL5x\nl6\nl7\n");
+    writeFileSync(path.join(repo.dir, "c.txt"), "c1\n");
+    repo.git("add", "-A");
+    repo.git("commit", "-qm", "fixups mid-review");
+
+    const r = repin(repo);
+    assert.equal(r.code, 0, r.all);
+    assert.match(r.out, /round 1 moved to the new head \([0-9a-f]{7} -> [0-9a-f]{7}\), its partition as it was/);
+    assert.match(r.out, new RegExp(`what the new commits changed: git diff -M ${repo.headSha.slice(0, 7)}\\.\\.HEAD`));
+    assert.match(r.out, /coverage: 2 gaps at the new head, for the next `write` of this round to settle:/);
+    assert.match(r.out, /- a\.txt @@ [^@]+ @@ is only partly claimed: new line 7 is changed here/);
+    assert.match(r.out, /- c\.txt is in the diff but no chapter or unassigned entry claims it/);
+    assert.match(r.out, /whose own line was edited since/);
+
+    const m = repo.readManifest();
+    assert.deepEqual(pinsOf(m), { round: 1, headSha: head(repo), mergeBase: repo.mergeBase, fromSha: repo.mergeBase });
+    assert.deepEqual(m.chapters, OK_CHAPTERS, "the partition stays as it was");
+    assert.deepEqual(m.unassigned, []);
+    assert.equal(m.issues?.[0].line, 5);
+    assert.ok(!existsSync(roundDir(repo, 1)));
+
+    const filed: Chapter[] = [
+      {
+        id: "ch-2",
+        title: "edit a bottom + b",
+        files: [
+          { path: "a.txt", status: "modified", hunks: [{ oldStart: 5, oldLines: 1, newStart: 5, newLines: 1 }, { oldStart: 6, oldLines: 0, newStart: 7, newLines: 1 }] },
+          { path: "b.txt", status: "modified" },
+        ],
+      },
+      { id: "ch-3", title: "add c", files: [{ path: "c.txt", status: "added" }] },
+    ];
+    const w = cli(["write"], { cwd: repo.dir, input: draft(repo, filed, { headSha: head(repo) }) });
+    assert.equal(w.code, 0, w.all);
+    assert.match(w.out, /round 1, re-partitioned/);
+    assert.match(w.out, /dropped ch-1/);
+    assert.match(w.out, /coverage: every hunk in the diff is claimed/);
+  });
+});
+
+test("repin after a rebase with new commits pins the commit its report diffs from", () => {
+  withWrittenRepo((repo) => {
+    rebaseOntoMovedMain(repo, "doc.md", "# Doc\n\nb.txt says b1, still.\n");
+    commitB(repo, "B2\n", "fix b");
+
+    const r = repin(repo);
+    assert.equal(r.code, 0, r.all);
+    const since = /what the new commits changed: git diff -M ([0-9a-f]{7})\.\.HEAD/.exec(r.out)?.[1];
+    assert.ok(since !== undefined, r.out);
+    assert.ok(pins(repo).some((p) => p.startsWith(since)), `${since} is pinned`);
+    assert.equal(repo.git("diff", "--name-only", `${since}..HEAD`).trim(), "b.txt");
+  });
+});
+
+test("a push without repin still starts a new round, rebased or not", () => {
+  withWrittenRepo((repo) => {
+    rebaseOntoMovedMain(repo, "doc.md", "# Doc\n\nb.txt says b1, still.\n");
+    const round2 = commitB(repo, "B2\n", "fix b");
+    const round = nextRound(repo);
+    assert.deepEqual({ number: round?.number, fresh: round?.new }, { number: 2, fresh: true });
+    const r = cli(["write"], { cwd: repo.dir, input: draft(repo, round2) });
+    assert.equal(r.code, 0, r.all);
+    assert.match(r.out, /round 2: what changed since round 1/);
+  });
+});
+
+test("repin needs an installed review, and an empty branch is still refused", () => {
+  withRepo((repo) => {
+    const none = repin(repo);
+    assert.equal(none.code, 1, none.all);
+    assert.match(none.err, /no review is installed, so there is nothing to re-pin/);
+
+    repo.git("reset", "-q", "--hard", "main");
+    const r = cli(["write"], { cwd: repo.dir, input: draft(repo, []) });
+    assert.equal(r.code, 1, r.all);
+    assert.match(r.err, /feat has no changes against main, so there is nothing to partition/);
+    assert.ok(!repo.manifestExists());
   });
 });

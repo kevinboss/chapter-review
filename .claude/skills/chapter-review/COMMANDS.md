@@ -26,6 +26,7 @@ Each tool call runs the command below and returns its output, with `isError` set
 | `base_check` | `base-check [base] [--worktree open\|all]`, with `worktree` |
 | `parked` | `parked [drop <name>]`, with `drop` |
 | `write` | `write [file] [--dry-run]`, with the draft as `draft` (an object) or `file`, and `dry_run` |
+| `repin` | `repin [--dry-run]`, with `dry_run` |
 | `uncheck` | `uncheck --path [--hunk]` |
 | `issue_add` | `issue add` |
 | `issue_set` | `issue set <id>` |
@@ -56,6 +57,8 @@ A repo with no resolvable `HEAD` (empty, unborn branch, or `HEAD` pointing at a 
 
 **What it preserves and re-pins.** It re-pins `headSha`, `mergeBase` and `generatedAt` to the working tree it observes, so a regenerated manifest matches live git and the extension stops flagging the review as out of date.
 It also settles `round`, `fromSha` and `replayConflicts` the way `base-check` reported them, so a draft needs none of the three: when the head has not moved since the last write, the draft re-partitions the current round, and when it has, the draft is the next round, which must partition `fromSha..HEAD`.
+To keep the current round at a moved head instead, run [`repin`](#repin).
+`write` refuses an empty new round and points to `repin`.
 Re-partitioning carries existing findings and the reviewer's checkmarks forward, pruning only entries whose path left the diff, so regeneration never loses review work.
 A new round instead keeps the previous one under `rounds/<n>/` with its checkmarks and starts unticked, takes along every open finding on a file it changes (re-anchored onto the new round, lines moved with the code), and leaves the other findings where they were; the report says so in a `round <n>: …` line, and its opening sentence counts the chapter ids reused from earlier rounds instead of chapters kept or dropped, since a chapter the round leaves out lives on in its round. Every other write says which round it re-partitioned, or that it started round 1 on the whole branch.
 The commits each round's diff is read from stay pinned under `refs/worktree/chapter-review/`, so a force-push cannot let gc take them.
@@ -80,6 +83,25 @@ Read "checkmarks carried" as rows that survived path-pruning, not as units that 
 Two kinds of per-finding line follow, one per finding rather than counted: `followed rename <id>: <old path> -> <new path>` for a finding whose file moved, and `renumbered <old id> -> <new id> (<chapter>)` for one the new partition handed to another chapter. Relay the renumbered lines; the old id may be quoted somewhere the manifest can't reach.
 A third block lists findings whose range no chapter claims any more, `<id>: <path> @@ …`, and needs a decision per finding rather than relaying: see SKILL.md's Regenerating section. A path claimed whole never appears there, since it has no ranges to miss.
 Both fire for one finding when its file was renamed *and* its chapter changed, and both name the id it arrived with, so the pair reads as one event on one finding rather than two findings that happen to share a number.
+
+### repin
+
+`chapter-review repin [--dry-run]` moves the installed branch review's current round to HEAD without a draft and keeps its number, so a moved head does not start a new round.
+It re-pins `headSha`, `mergeBase` and `fromSha`.
+In round 1 `fromSha` becomes the merge base.
+In a later round it becomes the round's own `fromSha` replayed onto the new merge base, so the round still holds only its own changes.
+The partition stays as it was.
+Only line numbers change.
+Each claimed range moves to where its lines went, and findings and checkmarks move with them, as on any re-partition.
+Earlier rounds under `rounds/<n>/` stay as they are.
+It validates like `write`, but it installs even when the partition no longer covers the diff and lists the gaps in the report.
+The next `write` of the round requires full coverage again.
+The report says `round <n> re-pinned` when the branch's changes are the same as at the old head, as after a rebase.
+Otherwise it says `round <n> moved to the new head` and adds the `git diff` that shows the new commits alone.
+That diff's starting commit stays pinned until the next `write`, `repin`, or `base-check`.
+The report also lists open findings in the current round whose own line was edited or removed between the old head and HEAD.
+It refuses a worktree review, a review of a branch other than the checked-out one, and a checkout with no review installed.
+It does nothing when the review is already pinned to HEAD.
 
 ### issue
 
