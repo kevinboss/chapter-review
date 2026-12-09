@@ -636,23 +636,29 @@ export function storedIssueSeq(
 }
 
 /** Read the reviewer's checkmarks from progress.json, or from an earlier round's. */
-export function readProgress(p = progressPath()): ReviewedUnit[] {
+export function readProgress(p = progressPath(), { replace = true } = {}): ReviewedUnit[] {
   if (!existsSync(p)) return [];
   try {
     const parsed: unknown = JSON.parse(readFileSync(p, "utf8"));
     if (isRecord(parsed) && parsed.version === 1 && isArray(parsed.reviewed)) {
       return parsed.reviewed.filter(isReviewedUnit);
     }
-    console.error(`chapter-review: ${p} is not review progress this version understands; replacing it.`);
+    console.error(
+      replace
+        ? `chapter-review: ${p} is not review progress this version understands; replacing it.`
+        : `chapter-review: ${p} is not review progress this version reads. A write would replace it. --dry-run leaves the file in place.`
+    );
   } catch {
     // The count cannot be reported: unreadable is exactly what happened.
     console.error(
-      `chapter-review: ${p} is unreadable, so every checkmark it held is lost; replacing it.`
+      replace
+        ? `chapter-review: ${p} is unreadable, so every checkmark it held is lost; replacing it.`
+        : `chapter-review: ${p} is unreadable, so a write would lose every checkmark it held. --dry-run leaves the file in place.`
     );
   }
   // Replaced rather than left in place: reporting the loss and leaving the bad
   // bytes there makes every later run repeat the warning.
-  writeProgress([], p);
+  if (replace) writeProgress([], p);
   return [];
 }
 

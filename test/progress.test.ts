@@ -3,7 +3,7 @@
 // the CLI as a subprocess against throwaway git repos.
 
 import test from "node:test";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import assert from "node:assert/strict";
 import { cli, draft, OK_CHAPTERS, readJsonAs, withRepo, withWrittenRepo } from "./helpers.ts";
@@ -254,6 +254,26 @@ test("an unreadable progress.json is replaced, not left broken", () => {
     // handed the extension a file it could not write into either.
     assert.deepEqual(repo.readProgress(), []);
     assert.doesNotMatch(cli(["uncheck", "--path", "b.txt"], { cwd: repo.dir }).err, /unreadable/);
+  });
+});
+
+test("a dry run leaves an unreadable progress.json in place, and the real run replaces it", () => {
+  withWrittenRepo((repo) => {
+    writeFileSync(repo.progressPath, "{ not json !!");
+    const dry = cli(["write", "--dry-run"], { cwd: repo.dir, input: draft(repo, OK_CHAPTERS) });
+    assert.equal(dry.code, 0, dry.all);
+    assert.match(dry.err, /unreadable, so a write would lose every checkmark it held\. --dry-run leaves the file in place\./);
+    assert.equal(readFileSync(repo.progressPath, "utf8"), "{ not json !!");
+
+    writeFileSync(path.join(repo.dir, "b.txt"), "b2\nb3\n");
+    repo.git("commit", "-qam", "mid-review");
+    assert.equal(cli(["repin", "--dry-run"], { cwd: repo.dir }).code, 0);
+    assert.equal(readFileSync(repo.progressPath, "utf8"), "{ not json !!");
+
+    const real = cli(["repin"], { cwd: repo.dir });
+    assert.equal(real.code, 0, real.all);
+    assert.match(real.err, /unreadable, so every checkmark it held is lost; replacing it/);
+    assert.deepEqual(repo.readProgress(), []);
   });
 });
 

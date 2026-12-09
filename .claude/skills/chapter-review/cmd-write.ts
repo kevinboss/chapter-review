@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { die, isArray, isRecord, tryReadJson } from "./util.ts";
-import { gitOk, gitTry, manifestPath, sameCommit, short, snapshotWorktree, syncPins } from "./git.ts";
+import { gitOk, gitTry, manifestPath, progressPath, sameCommit, short, snapshotWorktree, syncPins } from "./git.ts";
 import {
   continuedReview,
   discardActive,
@@ -496,10 +496,10 @@ function installDraft(
   const priorReviewed: ReviewedUnit[] = newRound
     ? []
     : restoring
-      ? readProgress(parkedProgressPath(restoreName))
+      ? readProgress(parkedProgressPath(restoreName), { replace: !dryRun })
       : parking || dropping
         ? []
-        : readProgress();
+        : readProgress(progressPath(), { replace: !dryRun });
   const {
     kept: carriedReviewed,
     gone: reviewedGone,
