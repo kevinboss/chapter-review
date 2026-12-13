@@ -448,7 +448,7 @@ function installDraft(
   const newRound = sameBranch && asManifest.round !== prior.round;
   const earlier = !sameBranch ? [] : restoring ? earlierRounds(parkedRoundsDir(restoreName)) : earlierRounds();
   const roundOf = (n: number): Manifest | null =>
-    prior !== null && n === prior.round ? prior : (earlier.find((m) => m.round === n) ?? null);
+    n === prior?.round ? prior : (earlier.find((m) => m.round === n) ?? null);
 
   // A re-partition re-anchors the current round's findings. A new round takes
   // along every open finding on a file it changes, so the reviewer meets it next

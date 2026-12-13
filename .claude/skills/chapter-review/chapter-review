@@ -21,7 +21,7 @@
 // This file stays deliberately empty of logic. It has no extension so it can be
 // run as `chapter-review`, and Node only strips types from .ts/.mts/.cts — so
 // anything written here would be plain JavaScript that neither tsconfig nor
-// ESLint checks. Dispatch therefore lives in main.ts, which both tools see.
+// Oxlint checks. Dispatch therefore lives in main.ts, which both tools see.
 //
 // Node strips the TypeScript types of the modules it pulls in at load time
 // (Node >= 22.18), so there is no build step. Zero dependencies beyond Node and

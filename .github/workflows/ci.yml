@@ -18,11 +18,11 @@ jobs:
           cache-dependency-path: |
             package-lock.json
             extension/package-lock.json
-      # The repo root now carries dev-only tooling (ESLint, TypeScript). None of
+      # The repo root carries dev-only tooling (Oxlint, TypeScript). None of
       # it is needed to *run* the skill — see the portability check below — but
       # linting and type-checking need it installed.
       - run: npm ci
-      # extension/src is covered by both `eslint .` (typed linting) and the
+      # extension/src is covered by both `oxlint` (typed linting) and the
       # fourth typecheck project, whose `types: ["node", "vscode"]` resolves
       # @types/vscode from extension/node_modules. Without this the contract job
       # fails with TS2688 and a few hundred no-unsafe-* errors on error-typed

@@ -30,11 +30,13 @@ lanes run.
 - `extension/` — VS Code extension that shows `chapters.json` as a tree or a
 list and tracks review progress per hunk. A click opens the diff in the same
 style as native git history.
-- Tooling — `eslint.config.ts` (flat config, typescript-eslint
-strict-type-checked with typed linting) plus four `tsconfig.json` projects
-covering the skill CLI, the extension, the extension's build scripts, and the
-root scripts and tests. `npm run lint` and `npm run typecheck` gate both in CI.
-These are dev-only: the skill folder still runs with no install.
+- Tooling — `.oxlintrc.json` and four `tsconfig.json` projects. `.oxlintrc.json`
+enables Oxlint's type-aware rules (typescript-eslint's strict-type-checked and
+stylistic-type-checked sets) and the bans on `let` and `delete` from
+`lint/house-rules.mjs`. The tsconfigs cover the skill CLI, the extension, the
+extension's build scripts, and the root scripts and tests. In CI, `npm run lint`
+runs the linter and `npm run typecheck` the type check. These are dev-only: the
+skill folder still runs with no install.
 
 ## Building and testing
 

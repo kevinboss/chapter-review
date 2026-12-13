@@ -39,10 +39,10 @@ export function cli(args: string[], { cwd, input }: CliOptions = {}): CliResult 
   // @types/node types both as string, but they are null when the process fails
   // to spawn at all (ENOENT, EACCES), so these fallbacks are load-bearing and
   // the rule's "always defined" reading of them is wrong.
-  /* eslint-disable @typescript-eslint/no-unnecessary-condition */
+  /* oxlint-disable typescript/no-unnecessary-condition */
   const out = r.stdout ?? "";
   const err = r.stderr ?? "";
-  /* eslint-enable @typescript-eslint/no-unnecessary-condition */
+  /* oxlint-enable typescript/no-unnecessary-condition */
   return { code: r.status ?? 1, out, err, all: out + err };
 }
 
@@ -147,10 +147,10 @@ function isReviewedUnits(v: unknown): v is ReviewedUnit[] {
  * suite keeps: the alternative is a bespoke predicate for every partial shape a
  * test happens to poke at, which is noise rather than safety in a test.
  */
-// eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion, @typescript-eslint/no-unnecessary-type-parameters
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion, typescript/no-unnecessary-type-parameters
 export const parseJsonAs = <T>(text: string): T => JSON.parse(text) as T;
 
-// eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters
+// oxlint-disable-next-line typescript/no-unnecessary-type-parameters
 export const readJsonAs = <T>(p: string): T => parseJsonAs<T>(readFileSync(p, "utf8"));
 
 /** Run `body(repo)` against a fresh fixture repo, always cleaning up after. */

@@ -4,7 +4,7 @@
 // This is a module rather than the executable itself because the executable has
 // to stay extensionless to be run as `chapter-review`, and Node only strips types
 // from .ts/.mts/.cts files — so an extensionless entry file cannot carry types,
-// and neither tsconfig (`include: ["*.ts"]`) nor ESLint would ever check it.
+// and neither tsconfig (`include: ["*.ts"]`) nor Oxlint would ever check it.
 // Keeping the logic here puts the dispatch under both.
 
 import { cmdBaseCheck } from "./cmd-base-check.ts";

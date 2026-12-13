@@ -56,7 +56,7 @@ export function withoutUndefined<T extends object>(obj: T): T {
   // the keys that were optional anyway" — dropping an undefined-valued optional
   // property leaves a value of T by construction, which only the caller's type
   // records.
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
   return Object.fromEntries(
     Object.entries(obj).filter(([, v]) => v !== undefined)
   ) as T;
