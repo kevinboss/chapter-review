@@ -19,7 +19,7 @@ jobs:
       group: marketplace-publish
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           # publish-version.ts reads every v* tag to rule out a release that would
           # land below one already cut. A tag-triggered checkout carries only its

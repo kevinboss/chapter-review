@@ -10,7 +10,7 @@ jobs:
     name: Contract + validator
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v5
         with:
           node-version-file: .nvmrc
@@ -55,7 +55,7 @@ jobs:
       run:
         working-directory: extension
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v5
         with:
           node-version-file: .nvmrc
@@ -107,7 +107,7 @@ jobs:
       group: marketplace-publish
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           # Full history: the pre-release patch is the commit count. Tags: the
           # stable-lane guard below reads them.
