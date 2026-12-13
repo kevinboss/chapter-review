@@ -20,8 +20,6 @@ validator, which wins where it and the schema differ), and
 - `.claude/skills/demo/` — `/demo` skill: rebuild the C# demo and have a
 sub-agent generate its manifest with the chapter-review skill, then launch the
 extension dev host on it.
-- `.claude/skills/release/` — `/release` skill: bump the version and push a tag
-so the Release workflow publishes the `.vsix` and the skill bundle.
 - `scripts/` — `make-demo.ts` builds the demo repo, and `publish-version.ts`
 refuses a version a publishing lane must not ship.
 - `test/` — `node:test` suites: `validate.test.ts` covers the validator;
@@ -92,7 +90,7 @@ tests the extension (unit tests, extension host tests, and `.vsix` skill
 verification).
 
 A push to `main` that passes both jobs publishes a pre-release to the
-Marketplace. Tagging `vX.Y.Z` (see the `/release` skill) publishes the `.vsix`
+Marketplace. Tagging `vX.Y.Z` (see Releases in `CLAUDE.md`) publishes the `.vsix`
 and `chapter-review-skill.zip` to a GitHub Release and the extension to the
 Marketplace as a stable release.
 
