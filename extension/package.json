@@ -244,7 +244,7 @@
     "@types/node": "^20.0.0",
     "@types/vscode": "^1.90.0",
     "@vscode/test-cli": "^0.0.16",
-    "@vscode/test-electron": "^2.5.2",
+    "@vscode/test-electron": "^3.1.0",
     "@vscode/vsce": "^4.1.1",
     "mocha": "^12.0.3",
     "typescript": "^7.0.2"
