@@ -243,7 +243,7 @@
     "@types/mocha": "^10.0.10",
     "@types/node": "^20.0.0",
     "@types/vscode": "^1.90.0",
-    "@vscode/test-cli": "^0.0.10",
+    "@vscode/test-cli": "^0.0.16",
     "@vscode/test-electron": "^2.5.2",
     "@vscode/vsce": "^3.2.0",
     "mocha": "^10.8.2",
