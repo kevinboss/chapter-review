@@ -7,6 +7,7 @@
   - `skill`: the chapter-review skill, its CLI and the chapters schema.
   - `extension`: the VS Code extension in `extension/`.
   - `demo`: the demo repository, its fixtures and the demo skill.
+- Enable `.githooks/pre-commit` once per clone with `git config core.hooksPath .githooks`, and run `npm ci` before committing. The hook lints the staged TypeScript with ESLint and applies its fixes, but only checks files that also have unstaged changes. CI runs the same lint.
 
 ## Releases
 
