@@ -6,18 +6,6 @@ Install [Git](https://git-scm.com/doc), [Node.js](https://nodejs.org/en/docs)
 (see [.nvmrc](.nvmrc); the skill requires 22.18 or newer), and
 [VS Code](https://code.visualstudio.com/docs).
 
-## Repository layout
-
-- `.claude/skills/chapter-review/`: the Claude Code skill, its `chapter-review` CLI and MCP server, and the manifest schema.
-  It runs from its own folder with nothing to install.
-  [SKILL.md](.claude/skills/chapter-review/SKILL.md) and [COMMANDS.md](.claude/skills/chapter-review/COMMANDS.md) describe it.
-- `.claude/skills/demo/`: the `/demo` skill, which rebuilds the demo and opens it in the extension (see [Running the extension locally](#running-the-extension-locally)).
-- `extension/`: the VS Code extension that shows `chapters.json` and tracks review progress.
-- `scripts/`: the demo builder and the version guard (see [Running the extension locally](#running-the-extension-locally) and [CI and releases](#ci-and-releases)).
-- `test/`: the `node:test` suites for the CLI, the MCP server, the validator and the version guard.
-- `demo-fixtures/`: the before and after trees the demo repo is built from.
-- `lint/`: the Oxlint plugin with the house rules, loaded by `.oxlintrc.json`.
-
 ## Building and testing
 
 Install both root and extension dependencies first. Root lint and type-check
@@ -61,7 +49,19 @@ Chapter Review side bar and select Chapters.
 - `Run Extension` — opens this repo itself, showing whatever review its
 `.git/chapter-review/` holds.
 
-## CI and releases
+## Repository layout
+
+- `.claude/skills/chapter-review/`: the Claude Code skill, its `chapter-review` CLI and MCP server, and the manifest schema.
+  It runs from its own folder with nothing to install.
+  [SKILL.md](.claude/skills/chapter-review/SKILL.md) and [COMMANDS.md](.claude/skills/chapter-review/COMMANDS.md) describe it.
+- `.claude/skills/demo/`: the `/demo` skill, which rebuilds the demo and opens it in the extension (see [Running the extension locally](#running-the-extension-locally)).
+- `extension/`: the VS Code extension that shows `chapters.json` and tracks review progress.
+- `scripts/`: the demo builder and the version guard (see [Running the extension locally](#running-the-extension-locally) and [Releases](#releases)).
+- `test/`: the `node:test` suites for the CLI, the MCP server, the validator and the version guard.
+- `demo-fixtures/`: the before and after trees the demo repo is built from.
+- `lint/`: the Oxlint plugin with the house rules, loaded by `.oxlintrc.json`.
+
+## Releases
 
 The skill runs from its own folder with nothing to install. The extension is
 packaged as a `.vsix` via `vsce`.
@@ -78,3 +78,9 @@ Both publishing lanes run `scripts/publish-version.ts`. It refuses a version
 that is already published or out of lane (stable releases use even minors;
 pre-releases use odd minors), and one that is behind a version this repo has
 already tagged.
+
+## Pull requests
+
+Keep each pull request to one topic.
+Run the lint, the type check and the tests from [Building and testing](#building-and-testing) before you open it, since CI runs the same checks on every pull request.
+Enable the pre-commit hook once per clone with `git config core.hooksPath .githooks`: it lints the staged TypeScript and applies Oxlint's fixes.

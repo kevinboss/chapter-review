@@ -12,7 +12,7 @@
 ## Releases
 
 - Releases follow the `release` skill.
-- The publishing lanes are described under "CI and releases" in [CONTRIBUTING.md](CONTRIBUTING.md).
+- The publishing lanes are described under "Releases" in [CONTRIBUTING.md](CONTRIBUTING.md).
 - The version lives in `extension/package.json` and its lock file.
   Set it with `npm version <X.Y.Z> --no-git-tag-version` in `extension/`.
 - Stable releases use even minors only, because odd minors belong to the pre-release lane.
