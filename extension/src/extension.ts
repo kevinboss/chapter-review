@@ -440,7 +440,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       }
     }),
     view.onDidChangeSelection(async (e) => {
-      const node = e.selection[0] as Node | undefined;
+      const node = e.selection[0];
       if (node) {
         await writeFocus(node);
       }

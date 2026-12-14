@@ -8,6 +8,8 @@ import { setImmediate as tick } from "node:timers/promises";
 import { aborted, Coalescer } from "../../coalesce";
 import { DigestCache, DigestMap } from "../../fingerprint";
 import type { Issue, Manifest } from "../../model";
+import { at } from "../../util";
+import { fileAt } from "../fixture";
 
 /** A promise the test resolves by hand, to hold a load or a digest read open. */
 function gate(): { open: () => void; passed: Promise<void> } {
@@ -112,7 +114,7 @@ describe("digest reuse", () => {
     const { cache, computed } = counting();
     await cache.digestsFor(base);
     const recut = structuredClone(base);
-    recut.chapters[0].files[0].hunks = undefined;
+    fileAt(recut, 0, 0).hunks = undefined;
     await cache.digestsFor(recut);
     await cache.digestsFor({ ...recut, headSha: "f".repeat(40) });
     assert.equal(computed.length, 3);
@@ -162,7 +164,7 @@ describe("a CLI burst through both", () => {
 
     void loads.request();
     await tick();
-    disk.manifest.chapters[0].files[0].hunks = undefined;
+    fileAt(disk.manifest, 0, 0).hunks = undefined;
     const writes = [loads.request()];
     for (const n of Array.from({ length: 33 }, (_, i) => i + 1)) {
       await tick();
@@ -174,7 +176,7 @@ describe("a CLI burst through both", () => {
 
     assert.equal(computed.length, 2, "the first partition, then the rewritten one; no finding reads blobs");
     assert.equal(checked.length, 1, "checkmarks land once, for the final state");
-    assert.equal(checked[0].issues?.length, 33);
+    assert.equal(at(checked, 0).issues?.length, 33);
     assert.equal(painted.at(-1)?.issues?.length, 33);
   });
 });

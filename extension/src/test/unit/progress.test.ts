@@ -9,7 +9,7 @@ import * as path from "node:path";
 import { computeDigests } from "../../fingerprint";
 import { allEntries, reviewKey } from "../../model";
 import { ReviewProgress } from "../../progress";
-import { withFixture, Fixture } from "../fixture";
+import { chapterAt, fileAt, withFixture, Fixture } from "../fixture";
 
 async function tickEverything(fx: Fixture): Promise<ReviewProgress> {
   const digests = await computeDigests(fx.dir, fx.manifest);
@@ -49,7 +49,7 @@ describe("review progress", () => {
         false,
         "b.txt changed, so its checkmark must not count"
       );
-      const aKey = reviewKey("a.txt", moved.chapters[0].files[0].hunks?.[0]);
+      const aKey = reviewKey("a.txt", fileAt(moved, 0, 0).hunks?.[0]);
       assert.ok(progress.isReviewedAt(aKey, after.get(aKey)?.unit), "a.txt did not change");
     }));
 
@@ -67,7 +67,7 @@ describe("review progress", () => {
         headSha: fx.git("rev-parse", "HEAD").trim(),
         chapters: [
           {
-            ...fx.manifest.chapters[0],
+            ...chapterAt(fx.manifest, 0),
             files: [
               {
                 path: "a.txt",
@@ -76,7 +76,7 @@ describe("review progress", () => {
               },
             ],
           },
-          fx.manifest.chapters[1],
+          chapterAt(fx.manifest, 1),
         ],
       };
 
@@ -108,11 +108,11 @@ describe("review progress", () => {
       const split = {
         ...fx.manifest,
         chapters: [
-          fx.manifest.chapters[0],
+          chapterAt(fx.manifest, 0),
           {
-            ...fx.manifest.chapters[1],
+            ...chapterAt(fx.manifest, 1),
             files: [
-              fx.manifest.chapters[1].files[0],
+              fileAt(fx.manifest, 1, 0),
               { path: "b.txt", status: "modified" as const, hunks: [bHunk] },
             ],
           },
@@ -132,7 +132,7 @@ describe("review progress", () => {
         progress.isReviewedAt(hunkKey, after.get(hunkKey)?.unit),
         "b.txt did not change, so re-cutting it must not discard the review"
       );
-      const aKey = reviewKey("a.txt", fx.manifest.chapters[0].files[0].hunks?.[0]);
+      const aKey = reviewKey("a.txt", fileAt(fx.manifest, 0, 0).hunks?.[0]);
       assert.ok(progress.isReviewedAt(aKey, after.get(aKey)?.unit), "a.txt is untouched");
 
       // Retired, so a later persist cannot silently drop the adopted mark.
@@ -146,7 +146,7 @@ describe("review progress", () => {
     withFixture(async (fx) => {
       // Only a.txt's first hunk is ticked, so the file must re-open.
       const digests = await computeDigests(fx.dir, fx.manifest);
-      const firstHunk = fx.manifest.chapters[0].files[0].hunks?.[0];
+      const firstHunk = fileAt(fx.manifest, 0, 0).hunks?.[0];
       const tickedKey = reviewKey("a.txt", firstHunk);
       const progress = new ReviewProgress();
       progress.setReviewed([{ key: tickedKey, digest: digests.get(tickedKey)?.unit }], true);
@@ -154,8 +154,8 @@ describe("review progress", () => {
       const merged = {
         ...fx.manifest,
         chapters: [
-          { ...fx.manifest.chapters[0], files: [{ path: "a.txt", status: "modified" as const }] },
-          { ...fx.manifest.chapters[1], files: [fx.manifest.chapters[1].files[1]] },
+          { ...chapterAt(fx.manifest, 0), files: [{ path: "a.txt", status: "modified" as const }] },
+          { ...chapterAt(fx.manifest, 1), files: [fileAt(fx.manifest, 1, 1)] },
         ],
       };
 

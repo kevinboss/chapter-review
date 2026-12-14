@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import * as vscode from "vscode";
 import { DiffViewer, focusHunkFor } from "../../diffViewer";
 import { GIT_SCHEME, gitUri, PATCHED_SCHEME, PatchedContentProvider } from "../../gitContent";
-import { withFixture, Fixture } from "../fixture";
+import { fileAt, withFixture, Fixture } from "../fixture";
 import type { FileEntry, Hunk, Issue, Manifest } from "../../model";
 
 interface OpenTab {
@@ -40,7 +40,7 @@ suite("diff viewer", () => {
 
   test("a hunk-split entry opens against a chapter-scoped right-hand side", () =>
     withFixture(async (fx) => {
-      const entry = fx.manifest.chapters[0].files[0];
+      const entry = fileAt(fx.manifest, 0, 0);
       await viewerFor(fx, fx.manifest).openDiff({ kind: "file", round: 1, ownerId: "ch-1", entry });
 
       const { left, right } = activeTab();
@@ -52,7 +52,7 @@ suite("diff viewer", () => {
 
   test("a whole-file claim opens the real head file, not a patch", () =>
     withFixture(async (fx) => {
-      const entry = fx.manifest.chapters[1].files[1];
+      const entry = fileAt(fx.manifest, 1, 1);
       assert.equal(entry.path, "b.txt");
       await viewerFor(fx, fx.manifest).openDiff({ kind: "file", round: 1, ownerId: "ch-2", entry });
 

@@ -6,7 +6,7 @@ import test from "node:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import assert from "node:assert/strict";
-import { cli, draft, OK_CHAPTERS, readJsonAs, withRepo, withWrittenRepo } from "./helpers.ts";
+import { at, cli, draft, OK_CHAPTERS, readJsonAs, withRepo, withWrittenRepo } from "./helpers.ts";
 import type { Chapter } from "../.claude/skills/chapter-review/types.ts";
 
 test("uncheck clears whole-file and single-hunk checkmarks", () => {
@@ -117,7 +117,7 @@ test("a re-partition that re-homes a finding renumbers it, and says so", () => {
   withWrittenRepo((repo) => {
     // b.txt starts in ch-2, so the finding on it is iss-2.1.
     cli(["issue", "add", "--path", "b.txt", "--severity", "low", "--note", "keep me"], { cwd: repo.dir });
-    assert.equal(repo.readManifest().issues?.[0].id, "iss-2.1");
+    assert.equal(at(repo.readManifest().issues ?? [], 0).id, "iss-2.1");
 
     // Same diff, b.txt regrouped under ch-1. The finding goes with it, and its
     // number counts in ch-1's sequence: an iss-2.1 under chapter one is the
@@ -154,13 +154,13 @@ test("a re-partition that re-homes a finding renumbers it, and says so", () => {
 test("a finding whose path is quarantined moves into the chapter-0 sequence", () => {
   withWrittenRepo((repo) => {
     cli(["issue", "add", "--path", "b.txt", "--severity", "low", "--note", "keep me"], { cwd: repo.dir });
-    assert.equal(repo.readManifest().issues?.[0].id, "iss-2.1");
+    assert.equal(at(repo.readManifest().issues ?? [], 0).id, "iss-2.1");
 
     // b.txt is re-read as noise, so no chapter owns the finding any more. It is
     // renumbered into the sequence the extension shows under its Issues row.
     const quarantined: Chapter[] = [
-      OK_CHAPTERS[0],
-      { ...OK_CHAPTERS[1], files: [OK_CHAPTERS[1].files[0]] },
+      at(OK_CHAPTERS, 0),
+      { ...at(OK_CHAPTERS, 1), files: [at(at(OK_CHAPTERS, 1).files, 0)] },
     ];
     const r = cli(["write"], {
       cwd: repo.dir,
@@ -191,7 +191,7 @@ test("a finding follows a file renamed again in each round", () => {
     };
 
     assert.equal(renameTo("c.txt", "b.txt").code, 0);
-    assert.equal(repo.readManifest().issues?.[0].path, "c.txt");
+    assert.equal(at(repo.readManifest().issues ?? [], 0).path, "c.txt");
     const r = renameTo("d.txt", "c.txt");
     assert.equal(r.code, 0, r.all);
     assert.doesNotMatch(r.out, /pruned/);
@@ -238,7 +238,7 @@ test("a round that reverts a file takes its open finding along to the revert", (
     const r = cli(["write"], { cwd: repo.dir, input: draft(repo, round2) });
     assert.equal(r.code, 0, r.all);
     assert.doesNotMatch(r.out, /pruned/);
-    assert.equal(repo.readManifest().issues?.[0].round, 2);
+    assert.equal(at(repo.readManifest().issues ?? [], 0).round, 2);
   });
 });
 
@@ -292,7 +292,7 @@ test("a corrupt manifest does not overwrite the backup, and is recovered from it
     // The rebuild used to copy the truncated file over the one good backup,
     // destroying the only copy of the findings on the way to restoring them.
     const saved = readJsonAs<{ issues?: { note: string }[] }>(bak);
-    assert.equal(saved.issues?.[0].note, "precious");
+    assert.equal(at(saved.issues ?? [], 0).note, "precious");
     // And having kept it, the write carries those findings back in rather than
     // reporting the loss and moving on.
     assert.match(r.err, /carrying findings and checkmarks forward from the backup/);

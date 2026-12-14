@@ -53,11 +53,11 @@ function stampContentHash(text: string, value: string): string {
   if (/^metadata:\s*$/m.test(text)) {
     return text.replace(/^metadata:\s*$/m, `metadata:\n  ${key}: ${value}`);
   }
-  const fm = /^(---\n[\s\S]*?\n)(---\n)/.exec(text);
-  if (!fm) {
+  const [whole, open, close] = /^(---\n[\s\S]*?\n)(---\n)/.exec(text) ?? [];
+  if (whole === undefined || open === undefined || close === undefined) {
     throw new Error("bundle-skill: SKILL.md has no YAML frontmatter to stamp");
   }
-  return fm[1] + `metadata:\n  ${key}: ${value}\n` + fm[2] + text.slice(fm[0].length);
+  return open + `metadata:\n  ${key}: ${value}\n` + close + text.slice(whole.length);
 }
 
 /** Digest of every file in the tree, path included so a rename changes it. */

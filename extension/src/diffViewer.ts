@@ -112,7 +112,7 @@ export class DiffViewer {
           (focusLine === undefined
             ? undefined
             : scopedLine(focusLine, entry.hunks, fileHunks(m, entry.path))) ??
-          patch.changeLines.get(focus);
+          (focus === undefined ? undefined : patch.changeLines.get(focus));
         return { right: scoped, line: at === undefined ? undefined : Math.max(0, at - 1) };
       }
       // No scoped diff (whole-file claim, or an added/deleted file), so the right

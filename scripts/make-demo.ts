@@ -134,11 +134,13 @@ function parseDiff(text: string): ParsedFile[] {
     .slice(1)
     .map((section) => {
       const lines = section.split("\n");
-      const paths = /^a\/(\S+) b\/(\S+)$/.exec(lines[0]);
-      if (!paths) throw new Error(`unparsable diff header: ${lines[0]}`);
+      const headerLine = lines[0] ?? "";
+      const paths = /^a\/(\S+) b\/(\S+)$/.exec(headerLine);
+      const [, aPath, bPath] = paths ?? [];
+      if (aPath === undefined || bPath === undefined) throw new Error(`unparsable diff header: ${headerLine}`);
       const firstHunk = lines.findIndex((l) => l.startsWith("@@"));
       const header = lines.slice(0, firstHunk === -1 ? lines.length : firstHunk);
-      const { path: filePath, oldPath, status } = classifyFile(header, paths[1], paths[2]);
+      const { path: filePath, oldPath, status } = classifyFile(header, aPath, bPath);
 
       // Each +/- line belongs to the hunk header above it, so append to the last
       // one pushed rather than tracking a "current" cursor.
@@ -153,8 +155,8 @@ function parseDiff(text: string): ParsedFile[] {
             newLines: hunkCount(h.at(4)),
             changed: [],
           });
-        } else if (hunks.length > 0 && /^[+-]/.test(line)) {
-          hunks[hunks.length - 1].changed.push(line);
+        } else if (/^[+-]/.test(line)) {
+          hunks.at(-1)?.changed.push(line);
         }
       }
       return { path: filePath, oldPath, status, hunks };

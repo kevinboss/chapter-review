@@ -52,12 +52,12 @@ export function gitShowMany(
   // cat-file takes one request per line and strips a trailing CR, so a path
   // holding either goes through gitShow instead.
   const odd = (b: { ref: string; path: string }): boolean => /[\r\n]/.test(b.ref + b.path);
-  const batched = blobs.flatMap((b, i) => (b.ref && !odd(b) ? [i] : []));
-  const single = blobs.flatMap((b, i) => (b.ref && odd(b) ? [i] : []));
+  const batched = blobs.flatMap((b, i) => (b.ref && !odd(b) ? [{ i, blob: b }] : []));
+  const single = blobs.flatMap((b, i) => (b.ref && odd(b) ? [{ i, blob: b }] : []));
 
   const viaShow = Promise.all(
-    single.map(async (i) => {
-      out[i] = await gitShow(repoRoot, blobs[i].ref, blobs[i].path);
+    single.map(async ({ i, blob }) => {
+      out[i] = await gitShow(repoRoot, blob.ref, blob.path);
     })
   );
   const viaBatch = new Promise<void>((resolve) => {
@@ -73,10 +73,13 @@ export function gitShowMany(
     child.on("close", () => { resolve(); });
     child.stdin.on("error", () => { /* git exited early; close resolves */ });
     const output = new BatchOutput((n, text) => {
-      out[batched[n]] = text;
+      const target = batched[n];
+      if (target !== undefined) {
+        out[target.i] = text;
+      }
     });
     child.stdout.on("data", (chunk: Buffer) => { output.push(chunk); });
-    child.stdin.end(batched.map((i) => `${blobs[i].ref}:${blobs[i].path}\n`).join(""));
+    child.stdin.end(batched.map(({ blob }) => `${blob.ref}:${blob.path}\n`).join(""));
   });
   return Promise.all([viaShow, viaBatch]).then(() => out);
 }
@@ -242,8 +245,9 @@ export async function restorePins(repoRoot: string, name: string): Promise<void>
   const listed = await git(repoRoot, ["for-each-ref", "--format=%(refname) %(objectname)", prefix]);
   const ops = (listed ?? "").split("\n").flatMap((line) => {
     const m = /^(\S+) ([0-9a-f]+)$/.exec(line);
-    return m?.[1].startsWith(prefix) === true
-      ? [`update ${PIN_PREFIX}${m[1].slice(prefix.length)} ${m[2]}`, `delete ${m[1]}`]
+    const [, ref, sha] = m ?? [];
+    return ref?.startsWith(prefix) === true && sha !== undefined
+      ? [`update ${PIN_PREFIX}${ref.slice(prefix.length)} ${sha}`, `delete ${ref}`]
       : [];
   });
   if (ops.length > 0) {

@@ -7,6 +7,7 @@ import { applyHunks, scopedLine } from "../../diffScope";
 import { buildFolderTree } from "../../tree/folderTree";
 import type { FileNode, FolderNode, Node } from "../../tree/nodes";
 import type { Hunk } from "../../model";
+import { at } from "../../util";
 
 const file = (path: string): FileNode => ({
   kind: "file",
@@ -150,14 +151,14 @@ describe("buildFolderTree", () => {
   });
 
   it("compresses a single-child chain into one folder row", () => {
-    const folder = asFolder(buildFolderTree(1, "ch-1", [file("src/deep/nested/x.ts")])[0]);
+    const folder = asFolder(at(buildFolderTree(1, "ch-1", [file("src/deep/nested/x.ts")]), 0));
     assert.equal(folder.label, "src/deep/nested");
     assert.deepEqual(folder.children.map((c) => c.kind), ["file"]);
   });
 
   it("stops compressing where a folder branches", () => {
     const folder = asFolder(
-      buildFolderTree(1, "ch-1", [file("src/a/x.ts"), file("src/b/y.ts")])[0]
+      at(buildFolderTree(1, "ch-1", [file("src/a/x.ts"), file("src/b/y.ts")]), 0)
     );
     assert.equal(folder.label, "src");
     assert.deepEqual(labels(folder.children), ["a", "b"]);
@@ -165,7 +166,7 @@ describe("buildFolderTree", () => {
 
   it("stops compressing where a folder holds a file of its own", () => {
     const folder = asFolder(
-      buildFolderTree(1, "ch-1", [file("src/top.ts"), file("src/deep/x.ts")])[0]
+      at(buildFolderTree(1, "ch-1", [file("src/top.ts"), file("src/deep/x.ts")]), 0)
     );
     assert.equal(folder.label, "src");
     assert.deepEqual(

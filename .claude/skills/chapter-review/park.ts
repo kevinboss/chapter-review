@@ -155,8 +155,8 @@ function moveContents(from: string, to: string): void {
 function refsUnder(prefix: string): { ref: string; sha: string }[] {
   const listed = gitTry("for-each-ref", "--format=%(refname) %(objectname)", prefix) ?? "";
   return listed.split("\n").flatMap((line) => {
-    const m = /^(\S+) ([0-9a-f]+)$/.exec(line);
-    return m?.[1].startsWith(prefix) === true ? [{ ref: m[1], sha: m[2] }] : [];
+    const [, ref, sha] = /^(\S+) ([0-9a-f]+)$/.exec(line) ?? [];
+    return ref !== undefined && sha !== undefined && ref.startsWith(prefix) ? [{ ref, sha }] : [];
   });
 }
 

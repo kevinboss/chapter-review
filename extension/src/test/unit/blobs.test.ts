@@ -10,6 +10,7 @@ import * as path from "node:path";
 import { computeDigests } from "../../fingerprint";
 import { gitShow, gitShowMany } from "../../git";
 import type { FileEntry, Manifest } from "../../model";
+import { at } from "../../util";
 import { withFixture } from "../fixture";
 
 // The module object git.ts calls into, which an `import * as` namespace is not:
@@ -50,7 +51,7 @@ describe("batch blob reads", () => {
       }
       assert.equal(batched[6], "");
       assert.equal(batched[7], "");
-      assert.equal(batched[3].length, 17 * 64 * 1024);
+      assert.equal(at(batched, 3).length, 17 * 64 * 1024);
     }));
 
   it("read a 1,000-file manifest through one git process", async (t) => {

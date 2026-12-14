@@ -5,6 +5,7 @@
 import * as assert from "node:assert/strict";
 import * as os from "node:os";
 import * as vscode from "vscode";
+import { at } from "../../util";
 import {
   computeSkillStatus,
   installSkill,
@@ -15,7 +16,7 @@ import {
 
 suite("install targets", () => {
   test("offers the user directory, under the home it is given", () => {
-    const [user] = installTargets("/tmp/not-a-real-home");
+    const user = at(installTargets("/tmp/not-a-real-home"), 0);
     assert.equal(user.scope, "user");
     assert.match(user.dir.path, /\/tmp\/not-a-real-home\/\.claude\/skills\/chapter-review$/);
   });
@@ -28,16 +29,16 @@ suite("install targets", () => {
       targets.map((t) => t.scope),
       ["user", "workspace"]
     );
-    assert.match(targets[1].dir.path, /\.claude\/skills\/chapter-review$/);
+    assert.match(at(targets, 1).dir.path, /\.claude\/skills\/chapter-review$/);
     assert.ok(
-      targets[1].dir.path.startsWith(ws.uri.path),
+      at(targets, 1).dir.path.startsWith(ws.uri.path),
       "the workspace target must sit inside the workspace"
     );
   });
 
   test("defaults to the real home when none is given", () => {
     // Only the path is inspected; nothing is written.
-    const [user] = installTargets();
+    const user = at(installTargets(), 0);
     assert.ok(user.dir.path.startsWith(vscode.Uri.file(os.homedir()).path));
   });
 });

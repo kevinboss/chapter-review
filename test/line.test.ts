@@ -6,7 +6,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
-import { cli, draft, OK_CHAPTERS, type TestRepo, withRepo, withWrittenRepo } from "./helpers.ts";
+import { at, cli, draft, OK_CHAPTERS, type TestRepo, withRepo, withWrittenRepo } from "./helpers.ts";
 import type { Chapter } from "../.claude/skills/chapter-review/types.ts";
 
 const add = (repo: TestRepo, ...args: string[]): ReturnType<typeof cli> =>
@@ -45,7 +45,7 @@ test("a line in the diff picks the range holding it, and that range's chapter", 
     const r = add(repo, "--path", "a.txt", "--line", "5");
     assert.equal(r.code, 0, r.all);
     assert.match(r.out, /Added iss-2\.1 .* on a\.txt:5 @@ -5,1 \+5,1 @@ in ch-2\./);
-    const [issue] = repo.readManifest().issues ?? [];
+    const issue = at(repo.readManifest().issues ?? [], 0);
     assert.deepEqual(
       { line: issue.line, hunk: issue.hunk, chapterId: issue.chapterId },
       { line: 5, hunk: { oldStart: 5, oldLines: 1, newStart: 5, newLines: 1 }, chapterId: "ch-2" }
@@ -57,7 +57,7 @@ test("a line on a file claimed whole is kept without a range", () => {
   withWrittenRepo((repo) => {
     const r = add(repo, "--path", "b.txt", "--line", "1");
     assert.equal(r.code, 0, r.all);
-    const [issue] = repo.readManifest().issues ?? [];
+    const issue = at(repo.readManifest().issues ?? [], 0);
     assert.deepEqual({ line: issue.line, hunk: issue.hunk, chapterId: issue.chapterId }, { line: 1, hunk: undefined, chapterId: "ch-2" });
   });
 });
@@ -134,7 +134,7 @@ test("write moves a line through a diff larger than a child process's default ou
     ];
     const r = cli(["write"], { cwd: repo.dir, input: draft(repo, chapters) });
     assert.equal(r.code, 0, r.all);
-    const [issue] = repo.readManifest().issues ?? [];
+    const issue = at(repo.readManifest().issues ?? [], 0);
     assert.deepEqual({ round: issue.round, line: issue.line }, { round: 2, line: 103 });
   });
 });
@@ -145,7 +145,7 @@ test("set --line re-picks the range and re-homes the finding", () => {
     const r = cli(["issue", "set", "iss-2.1", "--line", "2"], { cwd: repo.dir });
     assert.equal(r.code, 0, r.all);
     assert.match(r.out, /It is now iss-1\.1/);
-    const [issue] = repo.readManifest().issues ?? [];
+    const issue = at(repo.readManifest().issues ?? [], 0);
     assert.deepEqual(issue.hunk, { oldStart: 2, oldLines: 1, newStart: 2, newLines: 1 });
   });
 });
@@ -156,7 +156,7 @@ test("write moves a line with the code around it", () => {
     const r = cli(["write"], { cwd: repo.dir, input: draft(repo, prepended(repo)) });
     assert.equal(r.code, 0, r.all);
     assert.doesNotMatch(r.out, /edited since/);
-    const [issue] = repo.readManifest().issues ?? [];
+    const issue = at(repo.readManifest().issues ?? [], 0);
     assert.deepEqual(
       { round: issue.round, line: issue.line, hunk: issue.hunk, chapterId: issue.chapterId },
       { round: 2, line: 7, hunk: undefined, chapterId: "ch-2" }
@@ -176,7 +176,7 @@ test("write says when a finding's own line was removed, apart from edited ones",
     assert.equal(r.code, 0, r.all);
     assert.match(r.out, /1 finding whose own line was removed:\n {4}iss-1\.1: a\.txt:5, now a gap between lines 4 and 5/);
     assert.doesNotMatch(r.out, /edited since/);
-    const [issue] = repo.readManifest().issues ?? [];
+    const issue = at(repo.readManifest().issues ?? [], 0);
     assert.equal(issue.line, undefined, "the line beside the gap is not what the note is about");
   });
 });

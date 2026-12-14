@@ -9,3 +9,12 @@
  * has to stay copy-and-run portable on its own.
  */
 export const errorMessage = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+/** The element at `index`, or a thrown Error naming the missing position. */
+export function at<T>(list: readonly T[], index: number): T {
+  const item = list[index];
+  if (item === undefined) {
+    throw new Error(`Expected an element at index ${String(index)}, but the list has ${String(list.length)}.`);
+  }
+  return item;
+}

@@ -11,6 +11,7 @@ import { GIT_SCHEME, PatchedContentProvider } from "../../gitContent";
 import { ReviewProgress } from "../../progress";
 import { ChapterTreeProvider, FileNode, Node, RoundView } from "../../tree";
 import type { Manifest } from "../../model";
+import { at } from "../../util";
 import { withFixture, Fixture } from "../fixture";
 
 interface TwoRounds {
@@ -59,7 +60,8 @@ suite("review rounds", () => {
       const { provider } = await twoRounds(fx);
       const roots = provider.getChildren();
       assert.deepEqual(labels(provider, roots), ["Round 2", "Round 1"]);
-      const [current, earlier] = roots.map((n) => provider.getTreeItem(n));
+      const current = provider.getTreeItem(at(roots, 0));
+      const earlier = provider.getTreeItem(at(roots, 1));
       assert.equal(current.collapsibleState, vscode.TreeItemCollapsibleState.Expanded);
       assert.equal(earlier.collapsibleState, vscode.TreeItemCollapsibleState.Collapsed);
       assert.notEqual(current.id, earlier.id);
@@ -72,18 +74,19 @@ suite("review rounds", () => {
       assert.deepEqual(labels(provider, provider.getChildren(r2)), ["2 · fix b"]);
       assert.deepEqual(labels(provider, provider.getChildren(r1)), ["1 · edit a top", "2 · edit a bottom and b"]);
 
-      const [r2ch2] = provider.getChildren(r2);
+      const r2ch2 = at(provider.getChildren(r2), 0);
       assert.ok(labels(provider, provider.getChildren(r2ch2)).includes("2.1 · came along"));
-      const [r1ch1] = provider.getChildren(r1);
+      const r1ch1 = at(provider.getChildren(r1), 0);
       assert.ok(labels(provider, provider.getChildren(r1ch1)).includes("1.1 · stays in round 1"));
     }));
 
   test("a tick in one round leaves the same file in another round unticked", () =>
     withFixture(async (fx) => {
       const { provider, round2 } = await twoRounds(fx);
-      const [r2, r1] = provider.getChildren();
+      const r2 = at(provider.getChildren(), 0);
+      const r1 = at(provider.getChildren(), 1);
       const fileIn = (round: Node, chapter: number): Node => {
-        const ch = provider.getChildren(round)[chapter];
+        const ch = at(provider.getChildren(round), chapter);
         const node = provider.getChildren(ch).find((n) => n.kind === "file" && n.entry.path === "b.txt");
         assert.ok(node);
         return node;
@@ -97,8 +100,8 @@ suite("review rounds", () => {
   test("a later round's file diffs from the round before, and offers the whole branch", () =>
     withFixture(async (fx) => {
       const { provider, round2 } = await twoRounds(fx);
-      const [r2] = provider.getChildren();
-      const [ch] = provider.getChildren(r2);
+      const r2 = at(provider.getChildren(), 0);
+      const ch = at(provider.getChildren(r2), 0);
       const file = provider.getChildren(ch).find((n): n is FileNode => n.kind === "file");
       assert.ok(file);
       assert.equal(provider.getTreeItem(file).contextValue, "laterRoundFile");

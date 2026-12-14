@@ -14,7 +14,8 @@ import { parseManifest, reviewKey, Manifest, ReviewedUnit } from "../../model";
 import { ReviewProgress } from "../../progress";
 import { checkStaleness } from "../../staleness";
 import { ChapterTreeProvider, Node } from "../../tree";
-import { withFixture, Fixture } from "../fixture";
+import { at } from "../../util";
+import { fileAt, withFixture, Fixture } from "../fixture";
 
 // The developer's installed skill, not the copy this repo happens to contain.
 const SKILL = path.resolve(__dirname, "../../../../.claude/skills/chapter-review");
@@ -127,11 +128,11 @@ suite("CLI and extension over the same files", () => {
       await cli(fx, ["issue", "add", "--path", "b.txt", "--severity", "high", "--note", "no guard"]);
 
       const onDisk = readManifestFromDisk(fx);
-      assert.equal(onDisk.issues?.[0].chapterId, "ch-2", "the CLI infers the owning chapter");
-      assert.equal(onDisk.issues[0].id, "iss-2.1", "and numbers the finding in that chapter");
+      assert.equal(onDisk.issues?.[0]?.chapterId, "ch-2", "the CLI infers the owning chapter");
+      assert.equal(at(onDisk.issues ?? [], 0).id, "iss-2.1", "and numbers the finding in that chapter");
 
       const provider = await providerFor(fx, onDisk);
-      const children = provider.getChildren(provider.getChildren()[1]);
+      const children = provider.getChildren(at(provider.getChildren(), 1));
       const issues = children.filter((n) => n.kind === "issue");
       assert.deepEqual(
         issues.map((n) => labelOf(provider.getTreeItem(n))),
@@ -147,8 +148,8 @@ suite("CLI and extension over the same files", () => {
       const progress = new ReviewProgress();
       const provider = await providerFor(fx, onDisk, progress);
 
-      const files = provider.getChildren(provider.getChildren()[1]);
-      progress.setReviewed(provider.reviewUnitsFor(files[1]), true);
+      const files = provider.getChildren(at(provider.getChildren(), 1));
+      progress.setReviewed(provider.reviewUnitsFor(at(files, 1)), true);
       persistProgress(fx, progress, onDisk);
 
       const unchecked = await cli(fx, ["uncheck", "--path", "b.txt"]);
@@ -162,7 +163,7 @@ suite("CLI and extension over the same files", () => {
       const progress = new ReviewProgress();
 
       const digests = await computeDigests(fx.dir, first);
-      const aKey = reviewKey("a.txt", first.chapters[0].files[0].hunks?.[0]);
+      const aKey = reviewKey("a.txt", fileAt(first, 0, 0).hunks?.[0]);
       const bKey = reviewKey("b.txt");
       progress.setReviewed(
         [
@@ -216,9 +217,9 @@ suite("CLI and extension over the same files", () => {
       assert.match(out, /followed rename iss-2\.1: b\.txt -> c\.txt/);
 
       const onDisk = readManifestFromDisk(fx);
-      assert.equal(onDisk.issues?.[0].path, "c.txt");
+      assert.equal(onDisk.issues?.[0]?.path, "c.txt");
       const provider = await providerFor(fx, onDisk);
-      const files = provider.getChildren(provider.getChildren()[0]);
+      const files = provider.getChildren(at(provider.getChildren(), 0));
       assert.ok(
         files.some((n) => n.kind === "file" && n.entry.path === "c.txt"),
         "the tree should show the file under its new name"

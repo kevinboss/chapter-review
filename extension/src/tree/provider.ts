@@ -577,7 +577,10 @@ const short = (sha: string): string => sha.slice(0, 7);
  * next number in its new chapter, so the array order can read 2.3, 2.1, 2.2.
  */
 function byIssueNumber(a: Issue, b: Issue): number {
-  const parts = (id: string): number[] => (issueNumber(id) ?? "0.0").split(".").map(Number);
+  const parts = (id: string): [number, number] => {
+    const [chapter = 0, number = 0] = (issueNumber(id) ?? "0.0").split(".").map(Number);
+    return [chapter, number];
+  };
   const [chapterA, numberA] = parts(a.id);
   const [chapterB, numberB] = parts(b.id);
   return chapterA - chapterB || numberA - numberB;

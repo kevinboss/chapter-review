@@ -18,7 +18,8 @@ import { errorMessage, isRecord, tryReadJson } from "./util.ts";
 
 const CLI = path.join(import.meta.dirname, "chapter-review");
 
-const PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+const LATEST_PROTOCOL_VERSION = "2025-11-25";
+const PROTOCOL_VERSIONS: string[] = [LATEST_PROTOCOL_VERSION, "2025-06-18", "2025-03-26", "2024-11-05"];
 
 type Args = Record<string, unknown>;
 
@@ -369,7 +370,7 @@ function negotiate(params: unknown): string {
   const requested = isRecord(params) ? params.protocolVersion : undefined;
   return typeof requested === "string" && PROTOCOL_VERSIONS.includes(requested)
     ? requested
-    : PROTOCOL_VERSIONS[0];
+    : LATEST_PROTOCOL_VERSION;
 }
 
 function handle(message: unknown): void {

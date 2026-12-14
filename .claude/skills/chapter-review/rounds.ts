@@ -175,6 +175,7 @@ function replayTree(oldHead: string, oldBase: string, newBase: string): { tree: 
   );
   if (merged.status !== 0 && merged.status !== 1) return undefined;
   const [tree, ...rest] = merged.stdout.trim().split("\n");
+  if (tree === undefined) throw new Error("replayTree: expected split() to yield at least the tree line");
   return { tree, conflicts: merged.status === 1 ? rest.filter((p) => p !== "") : [] };
 }
 

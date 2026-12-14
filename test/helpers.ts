@@ -207,3 +207,20 @@ export const OK_CHAPTERS: Chapter[] = [
     ],
   },
 ];
+
+/** The element at `index`, failing the test with a clear message when the list is shorter. */
+export function at<T>(list: readonly T[], index: number): T {
+  const item = list[index];
+  if (item === undefined) {
+    assert.fail(`expected an element at index ${String(index)}, got ${String(list.length)} elements`);
+  }
+  return item;
+}
+
+/** The first `length` elements as a tuple, failing the test with a clear message when the list is shorter. */
+export function tuple<T>(list: readonly T[], length: 2): [T, T];
+export function tuple<T>(list: readonly T[], length: 3): [T, T, T];
+export function tuple<T>(list: readonly T[], length: 4): [T, T, T, T];
+export function tuple<T>(list: readonly T[], length: number): T[] {
+  return Array.from({ length }, (_, index) => at(list, index));
+}

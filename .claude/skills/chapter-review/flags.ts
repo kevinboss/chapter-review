@@ -74,12 +74,19 @@ export function parseHunk(spec: string, flag = "--hunk"): Hunk {
   // writes out in exponent notation.
   const raw = spec.split(",").map((t) => t.trim());
   const parts = raw.map((t) => (/^\d+$/.test(t) ? Number(t) : Number.NaN));
-  if (parts.length !== 4 || parts.some((n) => !Number.isSafeInteger(n) || n < 0)) {
+  const [oldStart, oldLines, newStart, newLines, ...extra] = parts;
+  if (
+    oldStart === undefined ||
+    oldLines === undefined ||
+    newStart === undefined ||
+    newLines === undefined ||
+    extra.length > 0 ||
+    parts.some((n) => !Number.isSafeInteger(n) || n < 0)
+  ) {
     die(
       `chapter-review: ${flag} must be "oldStart,oldLines,newStart,newLines" (got "${spec}")`
     );
   }
-  const [oldStart, oldLines, newStart, newLines] = parts;
   return { oldStart, oldLines, newStart, newLines };
 }
 

@@ -7,7 +7,13 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
-import type { Manifest } from "../model";
+import type { Chapter, FileEntry, Manifest } from "../model";
+import { at } from "../util";
+
+export const chapterAt = (m: Manifest, chapter: number): Chapter => at(m.chapters, chapter);
+
+export const fileAt = (m: Manifest, chapter: number, file: number): FileEntry =>
+  at(chapterAt(m, chapter).files, file);
 
 export interface Fixture {
   dir: string;

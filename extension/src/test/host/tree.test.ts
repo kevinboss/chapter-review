@@ -6,6 +6,7 @@ import { refreshOnSave } from "../../snapshotWatch";
 import { checkStaleness } from "../../staleness";
 import { ChapterTreeProvider, Node, RoundView } from "../../tree";
 import { ReviewProgress } from "../../progress";
+import { at } from "../../util";
 import { withFixture, Fixture } from "../fixture";
 import type { Manifest } from "../../model";
 
@@ -76,7 +77,7 @@ suite("chapter tree", () => {
   test("a chapter lists its files; only a multi-hunk file expands", () =>
     withFixture(async (fx) => {
       const { provider } = await wire(fx);
-      const files = provider.getChildren(provider.getChildren()[1]);
+      const files = provider.getChildren(at(provider.getChildren(), 1));
       assert.deepEqual(
         files.map((f) => (f.kind === "file" ? f.entry.path : f.kind)),
         ["a.txt", "b.txt"]
@@ -107,22 +108,22 @@ suite("chapter tree", () => {
         ],
       };
       const wired = await wire(fx, split);
-      const [only] = wired.provider.getChildren(wired.provider.getChildren()[0]);
+      const only = at(wired.provider.getChildren(at(wired.provider.getChildren(), 0)), 0);
       assert.deepEqual(kinds(wired.provider.getChildren(only)), ["hunk", "hunk"]);
     }));
 
   test("a file carries its status letter", () =>
     withFixture(async (fx) => {
       const { provider } = await wire(fx);
-      const [file] = provider.getChildren(provider.getChildren()[0]);
+      const file = at(provider.getChildren(at(provider.getChildren(), 0)), 0);
       assert.match(String(provider.getTreeItem(file).description ?? ""), /M/);
     }));
 
   test("ticking a file's units makes the tree report it reviewed", () =>
     withFixture(async (fx) => {
       const { provider, progress } = await wire(fx);
-      const files = provider.getChildren(provider.getChildren()[1]);
-      const bTxt = files[1];
+      const files = provider.getChildren(at(provider.getChildren(), 1));
+      const bTxt = at(files, 1);
 
       assert.equal(
         provider.getTreeItem(bTxt).checkboxState,
@@ -147,7 +148,7 @@ suite("chapter tree", () => {
         ],
       };
       const { provider } = await wire(fx, withIssue);
-      const children = provider.getChildren(provider.getChildren()[1]);
+      const children = provider.getChildren(at(provider.getChildren(), 1));
       const issues = children.filter((n) => n.kind === "issue");
       assert.deepEqual(
         issues.map((n) => labelOf(provider.getTreeItem(n))),
@@ -167,7 +168,7 @@ suite("chapter tree", () => {
         ],
       };
       const { provider } = await wire(fx, linked);
-      const issues = provider.getChildren(provider.getChildren()[1]).filter((n) => n.kind === "issue");
+      const issues = provider.getChildren(at(provider.getChildren(), 1)).filter((n) => n.kind === "issue");
       assert.deepEqual(
         issues.map((n) => provider.getTreeItem(n).contextValue),
         ["linkedIssue", undefined, undefined]
@@ -192,7 +193,7 @@ suite("chapter tree", () => {
         ],
       };
       const { provider } = await wire(fx, outside);
-      const children = provider.getChildren(provider.getChildren()[1]);
+      const children = provider.getChildren(at(provider.getChildren(), 1));
       const issue = children.find((n) => n.kind === "issue");
       assert.ok(issue, `expected a finding among ${kinds(children).join(", ")}`);
       assert.equal(provider.getTreeItem(issue).description, "low · suspected · outside the diff");
@@ -231,8 +232,8 @@ suite("chapter tree", () => {
       const round: RoundView = { manifest: fx.manifest, progress, digests: undefined };
       provider.rounds = [round];
 
-      const chapter = provider.getChildren()[1];
-      const [aTxt] = provider.getChildren(chapter);
+      const chapter = at(provider.getChildren(), 1);
+      const aTxt = at(provider.getChildren(chapter), 0);
       assert.equal(provider.getTreeItem(chapter).checkboxState, undefined);
       assert.equal(provider.getTreeItem(aTxt).checkboxState, undefined);
       assert.equal(provider.getTreeItem(chapter).description, "…/2");
@@ -251,7 +252,7 @@ suite("chapter tree", () => {
     withFixture(async (fx) => {
       const { provider } = await wire(fx);
       provider.staleness = { stale: true, summary: "Review may be out of date", detail: "d" };
-      assert.equal(provider.getChildren()[0].kind, "staleWarning");
+      assert.equal(at(provider.getChildren(), 0).kind, "staleWarning");
     }));
 
   test("a worktree review opens on a row saying it shows a snapshot", () =>
@@ -259,9 +260,9 @@ suite("chapter tree", () => {
       const { provider } = await wire(fx, { ...fx.manifest, mode: "worktree" });
       const roots = provider.getChildren();
       assert.deepEqual(kinds(roots), ["snapshotNote", "chapter", "chapter"]);
-      assert.equal(labelOf(provider.getTreeItem(roots[0])), "Snapshot of the working tree");
+      assert.equal(labelOf(provider.getTreeItem(at(roots, 0))), "Snapshot of the working tree");
       provider.staleness = { stale: false, snapshot: { edited: 2 } };
-      assert.equal(labelOf(provider.getTreeItem(roots[0])), "Snapshot of the working tree, 2 files edited since");
+      assert.equal(labelOf(provider.getTreeItem(at(roots, 0))), "Snapshot of the working tree, 2 files edited since");
     }));
 
   test("saving a file brings the snapshot row's count up to date, in a worktree review only", () =>
@@ -269,7 +270,7 @@ suite("chapter tree", () => {
       const worktree: Manifest = { ...fx.manifest, mode: "worktree" };
       const { provider } = await wire(fx, worktree);
       provider.staleness = await checkStaleness(fx.dir, worktree);
-      const row = provider.getChildren()[0];
+      const row = at(provider.getChildren(), 0);
       assert.equal(labelOf(provider.getTreeItem(row)), "Snapshot of the working tree");
 
       const branchRefreshes: string[] = [];

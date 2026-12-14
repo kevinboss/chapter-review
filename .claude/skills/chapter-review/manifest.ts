@@ -271,12 +271,13 @@ export function ownerChapterId(
   const owners = manifest.chapters.filter((ch) =>
     ch.files.some((f) => f.path === p)
   );
-  if (owners.length === 0) return undefined;
+  const [first] = owners;
+  if (first === undefined) return undefined;
   const quarantined =
     hunk !== undefined &&
     manifest.unassigned.some((f) => f.path === p && f.hunks?.some((h) => hunksOverlap(h, hunk)));
   if (quarantined) return undefined;
-  if (owners.length === 1) return owners[0].id;
+  if (owners.length === 1) return first.id;
   if (prevChapterId && owners.some((c) => c.id === prevChapterId)) {
     return prevChapterId;
   }
@@ -288,7 +289,7 @@ export function ownerChapterId(
     );
     if (match) return match.id;
   }
-  return owners[0].id;
+  return first.id;
 }
 
 /**
@@ -571,7 +572,7 @@ const ISSUE_ID = /^iss-([0-9]+)\.([0-9]+)$/;
  */
 export function issueBucket(chapterId: string | undefined): string {
   const m = /^ch-([0-9]+)$/.exec(chapterId ?? "");
-  return m ? m[1] : "0";
+  return m?.[1] ?? "0";
 }
 
 /**
@@ -590,7 +591,8 @@ export function issueHighWater(
   for (const [bucket, n] of Object.entries(manifest?.issueSeq ?? {})) bump(bucket, n);
   for (const issue of issues) {
     const m = ISSUE_ID.exec(issue.id);
-    if (m) bump(m[1], Number(m[2]));
+    const [, bucket, seq] = m ?? [];
+    if (bucket !== undefined && seq !== undefined) bump(bucket, Number(seq));
   }
   return out;
 }

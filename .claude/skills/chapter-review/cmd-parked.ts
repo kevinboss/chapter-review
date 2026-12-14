@@ -14,7 +14,7 @@ export function cmdParked(argv: string[]): void {
     return;
   }
   const [action, name] = argv;
-  if (action !== "drop" || argv.length !== 2) {
+  if (action !== "drop" || name === undefined || argv.length !== 2) {
     die("chapter-review: usage: parked [drop <name>]", 2);
   }
   if (!drop(name)) die(`chapter-review: nothing is parked as "${name}".`);

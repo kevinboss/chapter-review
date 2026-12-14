@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import {
+  at,
   cli,
   draft,
   OK_CHAPTERS,
@@ -126,7 +127,7 @@ test("a finding on a file only round 1 holds is raised and unchecked there", () 
     const add = cli(["issue", "add", "--path", "a.txt", "--line", "2", "--severity", "low", "--note", "L2"], { cwd: repo.dir });
     assert.equal(add.code, 0, add.all);
     assert.match(add.out, /on a\.txt:2 @@ -2,1 \+2,1 @@ in ch-1 \(round 1\)\./);
-    assert.equal(repo.readManifest().issues?.[0].round, 1);
+    assert.equal(at(repo.readManifest().issues ?? [], 0).round, 1);
     assert.match(cli(["issue", "list"], { cwd: repo.dir }).out, /\(ch-1, round 1\)/);
 
     writeFileSync(path.join(roundDir(repo, 1), "progress.json"), JSON.stringify({ version: 1, reviewed: [{ path: "a.txt", digest: "aa11" }] }));
@@ -337,7 +338,7 @@ test("repin after a base that edited a reviewed file moves ranges, findings and 
       { path: "a.txt", hunk: shift(bottom), digest: "bb22" },
     ]);
     // The extension digests a range's lines on both sides, so equal lines keep the checkmark.
-    const lineAt = (ref: string, n: number): string => repo.git("show", `${ref}:a.txt`).split("\n")[n - 1];
+    const lineAt = (ref: string, n: number): string => at(repo.git("show", `${ref}:a.txt`).split("\n"), n - 1);
     for (const h of [top, bottom]) {
       assert.equal(lineAt(m.fromSha, h.oldStart + 2), lineAt(repo.mergeBase, h.oldStart));
       assert.equal(lineAt(m.headSha, h.newStart + 2), lineAt(repo.headSha, h.newStart));
@@ -368,7 +369,7 @@ test("repin after commits pushed mid-review keeps the round and its partition, a
     assert.deepEqual(pinsOf(m), { round: 1, headSha: head(repo), mergeBase: repo.mergeBase, fromSha: repo.mergeBase });
     assert.deepEqual(m.chapters, OK_CHAPTERS, "the partition stays as it was");
     assert.deepEqual(m.unassigned, []);
-    assert.equal(m.issues?.[0].line, 5);
+    assert.equal(at(m.issues ?? [], 0).line, 5);
     assert.ok(!existsSync(roundDir(repo, 1)));
 
     const filed: Chapter[] = [

@@ -4,7 +4,7 @@
 import test from "node:test";
 import { writeFileSync } from "node:fs";
 import assert from "node:assert/strict";
-import { cli, draft, OK_CHAPTERS, withRepo, withWrittenRepo } from "./helpers.ts";
+import { at, cli, draft, OK_CHAPTERS, withRepo, withWrittenRepo } from "./helpers.ts";
 import type { Chapter } from "../.claude/skills/chapter-review/types.ts";
 
 test("issue add defaults to suspected and accepts explicit confidence", () => {
@@ -140,7 +140,7 @@ test("a finding on a quarantined path is recorded, and listed as unassigned", ()
       { cwd: repo.dir }
     );
     assert.equal(add.code, 0, add.all);
-    assert.ok(!repo.readManifest().issues?.[0].chapterId, "a quarantined path has no owning chapter");
+    assert.ok(!at(repo.readManifest().issues ?? [], 0).chapterId, "a quarantined path has no owning chapter");
     assert.match(cli(["issue", "list"], { cwd: repo.dir }).out, /\(unassigned\)/);
   });
 });
@@ -183,7 +183,7 @@ test("issue set refuses a path that is not in the diff, and a call with no field
 
     const moved = cli(["issue", "set", "iss-2.1", "--path", "typo.txt"], { cwd: repo.dir });
     assert.equal(moved.code, 1, moved.all);
-    assert.equal(repo.readManifest().issues?.[0].path, "b.txt", "the finding must not move");
+    assert.equal(at(repo.readManifest().issues ?? [], 0).path, "b.txt", "the finding must not move");
 
     const empty = cli(["issue", "set", "iss-2.1"], { cwd: repo.dir });
     assert.equal(empty.code, 1, empty.all);
@@ -198,13 +198,13 @@ test("issue set records a link with the resolve, lists it, and clears it with an
 
     const posted = cli(["issue", "set", "iss-2.1", "--url", link, "--status", "resolved"], { cwd: repo.dir });
     assert.equal(posted.code, 0, posted.all);
-    assert.equal(repo.readManifest().issues?.[0].url, link);
-    assert.equal(repo.readManifest().issues?.[0].status, "resolved");
+    assert.equal(at(repo.readManifest().issues ?? [], 0).url, link);
+    assert.equal(at(repo.readManifest().issues ?? [], 0).status, "resolved");
     assert.match(cli(["issue", "list"], { cwd: repo.dir }).out, /^ {4}https:\/\/git\.example\.com\/.*#note_42$/m);
 
     const cleared = cli(["issue", "set", "iss-2.1", "--url", ""], { cwd: repo.dir });
     assert.equal(cleared.code, 0, cleared.all);
-    assert.equal(repo.readManifest().issues?.[0].url, undefined);
+    assert.equal(at(repo.readManifest().issues ?? [], 0).url, undefined);
     assert.ok(!("url" in (repo.readManifest().issues?.[0] ?? {})), "a cleared link leaves no key behind");
   });
 });
@@ -217,7 +217,7 @@ test("issue set refuses a link that is not http or https", () => {
       assert.equal(r.code, 1, r.all);
       assert.match(r.err, /--url must be an http or https URL/);
     }
-    assert.equal(repo.readManifest().issues?.[0].url, undefined);
+    assert.equal(at(repo.readManifest().issues ?? [], 0).url, undefined);
   });
 });
 
@@ -429,7 +429,7 @@ test("a new round takes an open finding along to the fix that landed on it", () 
     assert.match(r.out, /1\/1 chapter ids reused from earlier rounds/);
     assert.match(r.out, /came along with their own line untouched: iss-2\.1\. Re-read each/);
     assert.doesNotMatch(r.out, /dropped ch-1/);
-    const [issue] = repo.readManifest().issues ?? [];
+    const issue = at(repo.readManifest().issues ?? [], 0);
     assert.deepEqual(
       { id: issue.id, round: issue.round, chapterId: issue.chapterId },
       { id: "iss-2.1", round: 2, chapterId: "ch-2" }
@@ -494,6 +494,6 @@ test("default status and confidence are stored one way, however they were set", 
     assert.ok(!Object.hasOwn(issue, "confidence"), "a suspected finding must not store a confidence");
     // Resolved is not the default, so it is still written.
     cli(["issue", "resolve", "iss-2.1"], { cwd: repo.dir });
-    assert.equal(repo.readManifest().issues?.[0].status, "resolved");
+    assert.equal(at(repo.readManifest().issues ?? [], 0).status, "resolved");
   });
 });

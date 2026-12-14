@@ -155,7 +155,11 @@ export function parseDiff(text: string): DiffFile[] {
       if (!paths) return [];
       const firstHunk = lines.findIndex((l) => l.startsWith("@@"));
       const header = lines.slice(0, firstHunk === -1 ? lines.length : firstHunk);
-      const { path, oldPath, status } = entryPaths(header, paths[1], paths[2]);
+      const [, aPath, bPath] = paths;
+      if (aPath === undefined || bPath === undefined) {
+        throw new Error("parseDiff: expected the diff header regex to capture both the a/ and b/ paths");
+      }
+      const { path, oldPath, status } = entryPaths(header, aPath, bPath);
 
       const hunks = parseHunks(firstHunk === -1 ? [] : lines.slice(firstHunk));
       return [oldPath === undefined ? { path, status, hunks } : { path, oldPath, status, hunks }];

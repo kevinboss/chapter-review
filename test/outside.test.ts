@@ -6,7 +6,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
-import { cli, draft, type TestRepo, withWrittenRepo } from "./helpers.ts";
+import { at, cli, draft, type TestRepo, withWrittenRepo } from "./helpers.ts";
 import type { Chapter } from "../.claude/skills/chapter-review/types.ts";
 
 const outside = (repo: TestRepo, ...extra: string[]): ReturnType<typeof cli> =>
@@ -23,7 +23,7 @@ test("a finding outside the diff takes its chapter from its cause", () => {
     const r = outside(repo, "--cause-path", "b.txt");
     assert.equal(r.code, 0, r.all);
     assert.match(r.out, /Added iss-2\.1 \(low, suspected\) on doc\.md:3 in ch-2\./);
-    const [issue] = repo.readManifest().issues ?? [];
+    const issue = at(repo.readManifest().issues ?? [], 0);
     assert.deepEqual(
       { path: issue.path, line: issue.line, cause: issue.cause, chapterId: issue.chapterId },
       { path: "doc.md", line: 3, cause: { path: "b.txt" }, chapterId: "ch-2" }
@@ -78,7 +78,7 @@ test("set moves a finding into the diff and back out", () => {
     assert.equal(inside.code, 0, inside.all);
     assert.match(inside.out, /It is now iss-1\.1/);
     assert.match(inside.out, /Its line was cleared/);
-    const [moved] = repo.readManifest().issues ?? [];
+    const moved = at(repo.readManifest().issues ?? [], 0);
     assert.equal(moved.line, undefined);
     assert.equal(moved.cause, undefined);
     assert.equal(moved.chapterId, "ch-1");
@@ -89,7 +89,7 @@ test("set moves a finding into the diff and back out", () => {
     );
     assert.equal(back.code, 0, back.all);
     assert.match(back.out, /It is now iss-2\.2/);
-    const [returned] = repo.readManifest().issues ?? [];
+    const returned = at(repo.readManifest().issues ?? [], 0);
     assert.deepEqual(
       { line: returned.line, hunk: returned.hunk, cause: returned.cause, chapterId: returned.chapterId },
       { line: 1, hunk: undefined, cause: { path: "b.txt" }, chapterId: "ch-2" }
@@ -117,7 +117,7 @@ test("write keeps a finding outside the diff and re-reads its chapter off the ca
     ]);
     assert.equal(r.code, 0, r.all);
     assert.match(r.out, /renumbered iss-2\.1 -> iss-1\.1 \(ch-1\)/);
-    const [issue] = repo.readManifest().issues ?? [];
+    const issue = at(repo.readManifest().issues ?? [], 0);
     assert.deepEqual(
       { id: issue.id, path: issue.path, line: issue.line, cause: issue.cause },
       { id: "iss-1.1", path: "doc.md", line: 3, cause: { path: "b.txt" } }
@@ -137,7 +137,7 @@ test("once the branch changes the file, the finding becomes an ordinary one on i
     assert.match(r.out, /1 finding outside the diff on a file the branch now changes/);
     assert.match(r.out, /iss-2\.1: doc\.md/);
     assert.match(r.out, /1 finding whose own line was edited since/);
-    const [issue] = repo.readManifest().issues ?? [];
+    const issue = at(repo.readManifest().issues ?? [], 0);
     assert.deepEqual(
       { round: issue.round, path: issue.path, line: issue.line, cause: issue.cause, chapterId: issue.chapterId },
       { round: 2, path: "doc.md", line: 3, cause: undefined, chapterId: "ch-2" }
@@ -155,7 +155,7 @@ test("a finding outside the diff stays in its round while a new round leaves its
     ]);
     assert.equal(r.code, 0, r.all);
     assert.match(r.out, /0 open on files this round changes came along and 1 open stay in the round they are anchored in/);
-    const [issue] = repo.readManifest().issues ?? [];
+    const issue = at(repo.readManifest().issues ?? [], 0);
     assert.deepEqual(
       { id: issue.id, round: issue.round, line: issue.line, cause: issue.cause, chapterId: issue.chapterId },
       { id: "iss-2.1", round: 1, line: 3, cause: { path: "b.txt" }, chapterId: "ch-2" }
