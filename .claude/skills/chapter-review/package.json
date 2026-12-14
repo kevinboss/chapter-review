@@ -2,7 +2,7 @@
   "private": true,
   "type": "module",
   "devDependencies": {
-    "@types/node": "^26.6.12"
+    "@types/node": "^22.20.8"
   },
   "engines": {
     "node": ">=22.18"
