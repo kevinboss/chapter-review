@@ -8,35 +8,15 @@ Install [Git](https://git-scm.com/doc), [Node.js](https://nodejs.org/en/docs)
 
 ## Repository layout
 
-- `.claude/skills/chapter-review/` — the Claude Code skill and the manifest
-format it writes. Partitions the current branch's diff into chapters and writes
-the manifest to `<git-dir>/chapter-review/chapters.json` in the target repo
-(inside `.git`, so the worktree and `git status` stay clean). Bundles everything
-it needs: `SKILL.md`, `COMMANDS.md`, the `chapter-review` CLI (TypeScript, no
-build step), `mcp.ts` (the same commands as an MCP server, zero dependencies),
-`chapters.schema.json` (draft-07 contract), `validate.ts` (zero-dependency
-validator, which wins where it and the schema differ), and
-`example-chapters.json` (worked example).
-- `.claude/skills/demo/` — `/demo` skill: rebuild the C# demo and have a
-sub-agent generate its manifest with the chapter-review skill, then launch the
-extension dev host on it.
-- `scripts/` — `make-demo.ts` builds the demo repo, and `publish-version.ts`
-refuses a version a publishing lane must not ship.
-- `test/` — `node:test` suites: `validate.test.ts` covers the validator;
-`write`, `issues`, `line`, `outside`, `rounds`, and `progress` drive the CLI
-end-to-end against throwaway git repos; `mcp.test.ts` drives the MCP server the
-same way; and `publish-version.test.ts` covers the version guard both publishing
-lanes run.
-- `extension/` — VS Code extension that shows `chapters.json` as a tree or a
-list and tracks review progress per hunk. A click opens the diff in the same
-style as native git history.
-- Tooling — `.oxlintrc.json` and four `tsconfig.json` projects. `.oxlintrc.json`
-enables Oxlint's type-aware rules (typescript-eslint's strict-type-checked and
-stylistic-type-checked sets) and the bans on `let` and `delete` from
-`lint/house-rules.mjs`. The tsconfigs cover the skill CLI, the extension, the
-extension's build scripts, and the root scripts and tests. In CI, `npm run lint`
-runs the linter and `npm run typecheck` the type check. These are dev-only: the
-skill folder still runs with no install.
+- `.claude/skills/chapter-review/`: the Claude Code skill, its `chapter-review` CLI and MCP server, and the manifest schema.
+  It runs from its own folder with nothing to install.
+  [SKILL.md](.claude/skills/chapter-review/SKILL.md) and [COMMANDS.md](.claude/skills/chapter-review/COMMANDS.md) describe it.
+- `.claude/skills/demo/`: the `/demo` skill, which rebuilds the demo and opens it in the extension (see [Running the extension locally](#running-the-extension-locally)).
+- `extension/`: the VS Code extension that shows `chapters.json` and tracks review progress.
+- `scripts/`: the demo builder and the version guard (see [Running the extension locally](#running-the-extension-locally) and [CI and releases](#ci-and-releases)).
+- `test/`: the `node:test` suites for the CLI, the MCP server, the validator and the version guard.
+- `demo-fixtures/`: the before and after trees the demo repo is built from.
+- `lint/`: the Oxlint plugin with the house rules, loaded by `.oxlintrc.json`.
 
 ## Building and testing
 
