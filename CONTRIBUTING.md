@@ -66,15 +66,13 @@ Chapter Review side bar and select Chapters.
 The skill runs from its own folder with nothing to install. The extension is
 packaged as a `.vsix` via `vsce`.
 
-On every push and pull request, CI runs lint, the type-check, the tests, and a
-portability check that the skill runs without `node_modules`, then builds and
-tests the extension (unit tests, extension host tests, and `.vsix` skill
-verification).
+CI runs lint, the type-check, the tests, and a portability check that the skill runs without `node_modules`, then builds and tests the extension (unit tests, extension host tests, and `.vsix` skill verification).
+Pull requests run these checks in `ci.yml`.
+Pushes to `main` and tags run `release.yml`, which runs the same checks before it publishes anything.
 
-A push to `main` that passes both jobs publishes a pre-release to the
-Marketplace. Tagging `vX.Y.Z` (see Releases in `CLAUDE.md`) publishes the `.vsix`
-and `chapter-review-skill.zip` to a GitHub Release and the extension to the
-Marketplace as a stable release.
+A push to `main` publishes a pre-release to the Marketplace.
+Tagging `vX.Y.Z` (see Releases in `CLAUDE.md`) publishes the `.vsix` and `chapter-review-skill.zip` to a GitHub Release, and the same `.vsix` to the Marketplace as a stable release.
+Each lane has its own concurrency group, so a pre-release never replaces a stable release that is waiting to publish.
 
 Both publishing lanes run `scripts/publish-version.ts`. It refuses a version
 that is already published or out of lane (stable releases use even minors;

@@ -20,9 +20,9 @@
 - Every release adds a `## [X.Y.Z] - YYYY-MM-DD` section at the top of `extension/CHANGELOG.md`, plus its `[X.Y.Z]:` link to the GitHub release at the bottom.
   The Marketplace shows this file, and `release.yml` fails a tag without the section.
 - Before tagging, run `npm test` at the root and `npm ci && npm run compile && npm test` in `extension/`.
-  CI runs the extension host suite on pushes to main and pull requests, so wait for CI on the release commit or run the suite locally.
-- The tag push alone starts `release.yml`, which creates the GitHub release with the `.vsix` and `chapter-review-skill.zip` and publishes to the Marketplace.
-- The pre-release job in `ci.yml` skips tagged commits and commits that change the version, so a release commit publishes no pre-release.
+  `release.yml` runs the checks of `ci.yml`, the extension host suite included, before either lane publishes, so a tag on a failing commit publishes nothing.
+- The tag push alone starts the `release` job of `release.yml`, which creates the GitHub release with the `.vsix` and `chapter-review-skill.zip` and publishes that same `.vsix` to the Marketplace.
+- The `pre-release` job of `release.yml` skips tagged commits and commits that change the version, so a release commit publishes no pre-release.
   Keep both checks: the version check still holds when the commit and the tag are pushed separately.
 - Marketplace publishing uses the `VSCE_PAT` secret, an Azure DevOps token scoped to Marketplace > Manage.
   When it expires the publish step fails while the GitHub release still succeeds: renew the token and run `gh secret set VSCE_PAT`.
