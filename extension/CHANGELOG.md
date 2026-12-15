@@ -4,6 +4,18 @@ All notable changes to the Chapter Review extension are documented here. The
 format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 project uses [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.20.0] - 2026-12-15
+
+### Added
+- `repin` moves a review round to HEAD after a rebase or after commits pushed mid-review. The round keeps its chapters, and findings and checkmarks stay on their lines, so "Review may be out of date" goes away without an empty new round.
+
+### Changed
+- A new icon: a Fluent UI glyph on a flat tile, and the Fluent outline glyph in the activity bar. The extension includes the Fluent licence notice.
+- The extension is licensed under GPL-3.0-or-later.
+
+### Fixed
+- `write --dry-run` and `repin --dry-run` no longer replace an unreadable `progress.json`. They warn that a real write would replace the file or lose its checkmarks.
+
 ## [0.18.0] - 2026-12-02
 
 ### Added
@@ -247,6 +259,7 @@ project uses [semantic versioning](https://semver.org/spec/v2.0.0.html).
 - Skill installer: the extension bundles the chapter-review skill and installs
   it into your coding agent, consent-gated.
 
+[0.20.0]: https://github.com/kevinboss/chapter-review/releases/tag/v0.20.0
 [0.18.0]: https://github.com/kevinboss/chapter-review/releases/tag/v0.18.0
 [0.16.2]: https://github.com/kevinboss/chapter-review/releases/tag/v0.16.2
 [0.16.1]: https://github.com/kevinboss/chapter-review/releases/tag/v0.16.1
