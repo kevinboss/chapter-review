@@ -73,6 +73,9 @@ for (const name of readdirSync(demo)) {
 }
 cpSync(path.join(fixtures, "after"), demo, copyOpts);
 git("checkout", "-b", "feat/queue-notifications");
+// A fixture copied with its size and timestamp unchanged reads as unmodified to
+// git, so the index starts empty and every file is hashed again.
+git("read-tree", "--empty");
 git("add", "-A");
 git("commit", "-m", "Queue-based notifications; rename Guard to Ensure");
 
