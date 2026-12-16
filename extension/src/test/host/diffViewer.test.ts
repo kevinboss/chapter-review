@@ -7,7 +7,7 @@ import { writeFileSync } from "node:fs";
 import * as path from "node:path";
 import * as vscode from "vscode";
 import { DiffViewer, focusHunkFor } from "../../diffViewer";
-import { ExplainerThreads } from "../../explainers";
+import { LineBoxes } from "../../boxes";
 import { GIT_SCHEME, gitUri, PATCHED_SCHEME, PatchedContentProvider, patchedUri } from "../../gitContent";
 import { chapterAt, fileAt, withFixture, Fixture } from "../fixture";
 import type { FileEntry, Hunk, Issue, Manifest } from "../../model";
@@ -35,11 +35,32 @@ async function closeEverything(): Promise<void> {
   await vscode.commands.executeCommand("workbench.action.closeAllEditors");
 }
 
-const explainers = new ExplainerThreads(true);
-suiteTeardown(() => { explainers.dispose(); });
+const boxes = new LineBoxes(vscode.Uri.file("/ext"), { explainer: true, issue: true });
+suiteTeardown(() => { boxes.dispose(); });
+
+const { Resolved: RESOLVED, Unresolved: UNRESOLVED } = vscode.CommentThreadState;
+const { Collapsed: COLLAPSED, Expanded: EXPANDED } = vscode.CommentThreadCollapsibleState;
+
+const found = (id: string): Issue => ({
+  id,
+  round: 1,
+  path: "a.txt",
+  chapterId: "ch-2",
+  severity: "high",
+  confidence: "verified",
+  note: "what is wrong",
+});
+
+const shown = (uri: vscode.Uri): unknown[] =>
+  boxes.threadsOf(uri).map((t) => [
+    boxes.issueOf(t) ?? t.label,
+    t.range?.start.line,
+    t.state,
+    t.collapsibleState,
+  ]);
 
 function viewerFor(fx: Fixture, manifest: Manifest): DiffViewer {
-  return new DiffViewer(vscode.Uri.file(fx.dir), new PatchedContentProvider(), explainers, () => manifest);
+  return new DiffViewer(vscode.Uri.file(fx.dir), new PatchedContentProvider(), boxes, () => [manifest]);
 }
 
 suite("diff viewer", () => {
@@ -60,7 +81,7 @@ suite("diff viewer", () => {
   test("a later chapter starts from what the earlier ones left", () =>
     withFixture(async (fx) => {
       const docs = new PatchedContentProvider();
-      const viewer = new DiffViewer(vscode.Uri.file(fx.dir), docs, explainers, () => fx.manifest);
+      const viewer = new DiffViewer(vscode.Uri.file(fx.dir), docs, boxes, () => [fx.manifest]);
       const entry = fileAt(fx.manifest, 1, 0);
       await viewer.openDiff({ kind: "file", round: 1, ownerId: "ch-2", entry });
 
@@ -87,7 +108,7 @@ suite("diff viewer", () => {
         ],
       };
       const docs = new PatchedContentProvider();
-      const viewer = new DiffViewer(vscode.Uri.file(fx.dir), docs, explainers, () => manifest);
+      const viewer = new DiffViewer(vscode.Uri.file(fx.dir), docs, boxes, () => [manifest]);
 
       await viewer.openDiff({ kind: "file", round: 1, ownerId: "ch-1", entry: shell });
       const first = activeTab();
@@ -126,19 +147,127 @@ suite("diff viewer", () => {
 
       const { left, right } = activeTab();
       assert.ok(left && right);
-      const shown = (uri: vscode.Uri): unknown[] =>
-        explainers.threadsOf(uri).map((t) => {
-          const { body, author } = at(t.comments, 0);
-          return [t.range?.start.line, body instanceof vscode.MarkdownString ? body.value : body, author.name, t.canReply];
+      const explained = (uri: vscode.Uri): unknown[] =>
+        boxes.threadsOf(uri).map((t) => {
+          const { body } = at(t.comments, 0);
+          return [t.range?.start.line, body instanceof vscode.MarkdownString ? body.value : body, t.canReply];
         });
       // Chapter 1 took a line out above, so both land one line higher: index 3.
-      assert.deepEqual(shown(left), [[3, "what l5 did", "Chapter 2", false]]);
-      assert.deepEqual(shown(right), [[3, "why `L5`", "Chapter 2", false]]);
+      assert.deepEqual(explained(left), [[3, "what l5 did", false]]);
+      assert.deepEqual(explained(right), [[3, "why `L5`", false]]);
 
-      assert.equal(explainers.toggle(), false);
+      assert.equal(boxes.toggle("explainer"), false);
+      assert.deepEqual(explained(right), []);
+      assert.equal(boxes.toggle("explainer"), true);
+      assert.equal(explained(right).length, 1);
+    }));
+
+  test("issues sit under their line, range or file, in their own chapter and round", () =>
+    withFixture(async (fx) => {
+      const entry = fileAt(fx.manifest, 1, 0);
+      const manifest: Manifest = {
+        ...fx.manifest,
+        issues: [
+          { ...found("iss-2.1"), line: 5 },
+          { ...found("iss-2.2"), hunk: { oldStart: 5, oldLines: 1, newStart: 5, newLines: 1 } },
+          found("iss-2.3"),
+          { ...found("iss-2.4"), line: 5, status: "resolved" },
+          { ...found("iss-1.1"), line: 2, chapterId: "ch-1" },
+          { ...found("iss-2.5"), line: 5, round: 2 },
+          { ...found("iss-2.6"), path: "b.txt", line: 1 },
+        ],
+      };
+      await viewerFor(fx, manifest).openDiff({ kind: "file", round: 1, ownerId: "ch-2", entry });
+
+      const { left, right } = activeTab();
+      assert.ok(left && right);
+      assert.deepEqual(shown(left), []);
+      assert.deepEqual(shown(right), [
+        ["iss-2.1", 4, UNRESOLVED, EXPANDED],
+        ["iss-2.2", 4, UNRESOLVED, EXPANDED],
+        ["iss-2.3", undefined, UNRESOLVED, EXPANDED],
+        ["iss-2.4", 4, RESOLVED, COLLAPSED],
+      ]);
+      const texts = boxes.threadsOf(right).map((t) => {
+        const { author } = at(t.comments, 0);
+        return [t.label, author.name, author.iconPath?.path];
+      });
+      assert.deepEqual(at(texts, 0), ["Issue 2.1", "HIGH · verified", "/ext/media/box-warning.svg"]);
+      assert.deepEqual(at(texts, 3), ["Issue 2.4", "HIGH · verified · resolved", "/ext/media/box-info.svg"]);
+      const { body } = at(at(boxes.threadsOf(right), 0).comments, 0);
+      assert.ok(body instanceof vscode.MarkdownString);
+      assert.equal(body.value, "what is wrong");
+    }));
+
+  test("an issue on a deleted file sits on the side that has the file", () =>
+    withFixture(async (fx) => {
+      const gone: FileEntry = { path: "b.txt", status: "deleted" };
+      const manifest: Manifest = {
+        ...fx.manifest,
+        chapters: [{ id: "ch-2", title: "drops b", files: [gone] }],
+        issues: [
+          { ...found("iss-2.1"), path: "b.txt", hunk: { oldStart: 1, oldLines: 1, newStart: 0, newLines: 0 } },
+        ],
+      };
+      await viewerFor(fx, manifest).openDiff({ kind: "file", round: 1, ownerId: "ch-2", entry: gone });
+
+      const { left, right } = activeTab();
+      assert.ok(left && right);
+      assert.deepEqual(shown(left), [["iss-2.1", 0, UNRESOLVED, EXPANDED]]);
       assert.deepEqual(shown(right), []);
-      assert.equal(explainers.toggle(), true);
-      assert.equal(shown(right).length, 1);
+    }));
+
+  test("an open diff follows the issues without touching the boxes that stay", () =>
+    withFixture(async (fx) => {
+      const first: Issue = { ...found("iss-2.1"), line: 5 };
+      const explained: FileEntry = { ...fileAt(fx.manifest, 1, 0), explainers: [{ line: 5, text: "why" }] };
+      const manifest: Manifest = {
+        ...fx.manifest,
+        chapters: [chapterAt(fx.manifest, 0), { ...chapterAt(fx.manifest, 1), files: [explained] }],
+        issues: [first],
+      };
+      const viewer = viewerFor(fx, manifest);
+      await viewer.openDiff({ kind: "file", round: 1, ownerId: "ch-2", entry: explained });
+      const { right } = activeTab();
+      assert.ok(right);
+      const [explainer, issue] = [at(boxes.threadsOf(right), 0), at(boxes.threadsOf(right), 1)];
+      explainer.collapsibleState = vscode.CommentThreadCollapsibleState.Collapsed;
+      assert.equal(boxes.issueOf(issue), "iss-2.1");
+      assert.equal(boxes.issueOf(explainer), undefined);
+
+      manifest.issues = [{ ...first, status: "resolved" }, { ...found("iss-2.2"), line: 5 }];
+      await viewer.refresh();
+      assert.deepEqual(shown(right), [
+        ["Explainer", 4, undefined, COLLAPSED],
+        ["iss-2.1", 4, RESOLVED, COLLAPSED],
+        ["iss-2.2", 4, UNRESOLVED, EXPANDED],
+      ]);
+      assert.equal(at(boxes.threadsOf(right), 1), issue, "the same thread, updated in place");
+
+      manifest.issues = [];
+      await viewer.refresh();
+      assert.equal(boxes.threadsOf(right).length, 1, "a removed issue takes its box along");
+    }));
+
+  test("issues and explainers hide separately", () =>
+    withFixture(async (fx) => {
+      const entry: FileEntry = { ...fileAt(fx.manifest, 1, 0), explainers: [{ line: 5, text: "why" }] };
+      const manifest: Manifest = {
+        ...fx.manifest,
+        chapters: [chapterAt(fx.manifest, 0), { ...chapterAt(fx.manifest, 1), files: [entry] }],
+        issues: [{ ...found("iss-2.1"), line: 5 }],
+      };
+      await viewerFor(fx, manifest).openDiff({ kind: "file", round: 1, ownerId: "ch-2", entry });
+      const { right } = activeTab();
+      assert.ok(right);
+      const labels = (): unknown[] => boxes.threadsOf(right).map((t) => boxes.issueOf(t) ?? t.label);
+
+      assert.equal(boxes.toggle("issue"), false);
+      assert.deepEqual(labels(), ["Explainer"]);
+      assert.equal(boxes.toggle("issue"), true);
+      assert.equal(boxes.toggle("explainer"), false);
+      assert.deepEqual(labels(), ["iss-2.1"]);
+      assert.equal(boxes.toggle("explainer"), true);
     }));
 
   test("a diff left open over an extension restart gets its text and explainers back", () =>
@@ -156,9 +285,9 @@ suite("diff viewer", () => {
       assert.ok(left && right);
 
       const docs = new PatchedContentProvider();
-      const fresh = new ExplainerThreads(true);
+      const fresh = new LineBoxes(vscode.Uri.file("/ext"), { explainer: true, issue: true });
       try {
-        await new DiffViewer(vscode.Uri.file(fx.dir), docs, fresh, () => manifest).restore([manifest]);
+        await new DiffViewer(vscode.Uri.file(fx.dir), docs, fresh, () => [manifest]).refresh();
         assert.equal(docs.provideTextDocumentContent(left), "l1\nL2\nl3\nl4\nl5\nl6\n");
         assert.equal(docs.provideTextDocumentContent(right), "l1\nL2\nl3\nl4\nL5\nl6\n");
         assert.deepEqual(fresh.threadsOf(right).map((t) => t.range?.start.line), [4]);
@@ -323,7 +452,7 @@ suite("diff viewer", () => {
       unassigned: [],
     };
     // The range opens on L2, its first change; the finding is about L5.
-    await new DiffViewer(ws.uri, new PatchedContentProvider(), explainers, () => manifest).openIssue({
+    await new DiffViewer(ws.uri, new PatchedContentProvider(), boxes, () => [manifest]).openIssue({
       kind: "issue",
       issue: {
         id: "iss-1.1",
@@ -358,14 +487,17 @@ suite("diff viewer", () => {
       chapters: [],
       unassigned: [],
     };
-    await new DiffViewer(ws.uri, new PatchedContentProvider(), explainers, () => manifest).openIssue({
+    const issue: Issue = { id: "iss-0.1", round: 1, path: "a.txt", line: 5, severity: "low", note: "stale" };
+    manifest.issues = [issue];
+    await new DiffViewer(ws.uri, new PatchedContentProvider(), boxes, () => [manifest]).openIssue({
       kind: "issue",
-      issue: { id: "iss-0.1", round: 1, path: "a.txt", line: 5, severity: "low", note: "stale" },
+      issue,
     });
 
     const editor = vscode.window.activeTextEditor;
     assert.equal(editor?.document.lineAt(4).text, "L5", "the workspace's a.txt at HEAD");
     assert.equal(editor.selection.active.line, 4);
+    assert.deepEqual(shown(editor.document.uri), [["iss-0.1", 4, UNRESOLVED, EXPANDED]]);
   });
 
   test("a finding pinned to a range the chapter dropped still opens the diff", () =>

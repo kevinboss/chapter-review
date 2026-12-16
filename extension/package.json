@@ -150,6 +150,24 @@
         "title": "Show or Hide Explainers",
         "category": "Chapter Review",
         "icon": "$(comment)"
+      },
+      {
+        "command": "chapterReview.toggleIssues",
+        "title": "Show or Hide Issues",
+        "category": "Chapter Review",
+        "icon": "$(comment-unresolved)"
+      },
+      {
+        "command": "chapterReview.resolveIssue",
+        "title": "Resolve Issue",
+        "category": "Chapter Review",
+        "icon": "$(check)"
+      },
+      {
+        "command": "chapterReview.reopenIssue",
+        "title": "Reopen Issue",
+        "category": "Chapter Review",
+        "icon": "$(discard)"
       }
     ],
     "menus": {
@@ -208,6 +226,23 @@
           "command": "chapterReview.toggleExplainers",
           "when": "resourceScheme == chapter-review-patched || resourceScheme == chapter-review-git",
           "group": "navigation"
+        },
+        {
+          "command": "chapterReview.toggleIssues",
+          "when": "resourceScheme == chapter-review-patched || resourceScheme == chapter-review-git",
+          "group": "navigation"
+        }
+      ],
+      "comments/commentThread/title": [
+        {
+          "command": "chapterReview.resolveIssue",
+          "when": "commentController == chapterReview.boxes && commentThread == openIssue",
+          "group": "inline"
+        },
+        {
+          "command": "chapterReview.reopenIssue",
+          "when": "commentController == chapterReview.boxes && commentThread == resolvedIssue",
+          "group": "inline"
         }
       ],
       "commandPalette": [
@@ -217,6 +252,14 @@
         },
         {
           "command": "chapterReview.openIssue",
+          "when": "false"
+        },
+        {
+          "command": "chapterReview.resolveIssue",
+          "when": "false"
+        },
+        {
+          "command": "chapterReview.reopenIssue",
           "when": "false"
         },
         {

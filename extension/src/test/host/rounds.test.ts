@@ -6,7 +6,7 @@ import { writeFileSync } from "node:fs";
 import * as path from "node:path";
 import * as vscode from "vscode";
 import { DiffViewer } from "../../diffViewer";
-import { ExplainerThreads } from "../../explainers";
+import { LineBoxes } from "../../boxes";
 import { computeDigests } from "../../fingerprint";
 import { GIT_SCHEME, PatchedContentProvider } from "../../gitContent";
 import { ReviewProgress } from "../../progress";
@@ -53,8 +53,8 @@ const labelOf = (item: vscode.TreeItem): string =>
 
 const labels = (p: ChapterTreeProvider, nodes: Node[]): string[] => nodes.map((n) => labelOf(p.getTreeItem(n)));
 
-const explainers = new ExplainerThreads(true);
-suiteTeardown(() => { explainers.dispose(); });
+const boxes = new LineBoxes(vscode.Uri.file("/ext"), { explainer: true, issue: true });
+suiteTeardown(() => { boxes.dispose(); });
 
 suite("review rounds", () => {
   teardown(() => vscode.commands.executeCommand("workbench.action.closeAllEditors"));
@@ -120,7 +120,7 @@ suite("review rounds", () => {
       assert.ok(file);
       assert.equal(provider.getTreeItem(file).contextValue, "laterRoundFile");
 
-      const viewer = new DiffViewer(vscode.Uri.file(fx.dir), new PatchedContentProvider(), explainers, (n) => provider.roundView(n)?.manifest);
+      const viewer = new DiffViewer(vscode.Uri.file(fx.dir), new PatchedContentProvider(), boxes, () => provider.rounds.map((r) => r.manifest));
       await viewer.openDiff(file);
       const tab = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
       assert.ok(tab instanceof vscode.TabInputTextDiff);

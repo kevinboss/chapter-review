@@ -11,6 +11,7 @@ import {
   Hunk,
   isOpen,
   Issue,
+  issueIcon,
   issueLink,
   issueNumber,
   isOutsideDiff,
@@ -517,7 +518,7 @@ export class ChapterTreeProvider implements vscode.TreeDataProvider<Node> {
     if (resolved) parts.push("resolved");
     item.description = parts.join(" · ");
     item.tooltip = issueTooltip(issue, outside);
-    item.iconPath = issueIcon(issue);
+    item.iconPath = new vscode.ThemeIcon(issueIcon(issue));
     if (issueLink(issue) !== undefined) {
       item.contextValue = "linkedIssue";
     }
@@ -604,18 +605,6 @@ function byIssueNumber(a: Issue, b: Issue): number {
 // severity glyph. The checkbox and row description carry resolved state along
 // with the exact severity and confidence, so resolved issues fall back to (i)
 // rather than a redundant checkmark.
-function issueIcon(issue: Issue): vscode.ThemeIcon {
-  if (issue.status !== "resolved") {
-    if (issue.severity === "critical") {
-      return new vscode.ThemeIcon("error");
-    }
-    if (issue.severity === "high") {
-      return new vscode.ThemeIcon("warning");
-    }
-  }
-  return new vscode.ThemeIcon("info");
-}
-
 function hunkLabel(h: Hunk): string {
   if (h.newLines === 0) {
     return `Deletion at line ${h.newStart}`;

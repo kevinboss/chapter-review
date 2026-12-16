@@ -11,6 +11,13 @@ Chapters follow the order someone would have built the branch in, each adding on
 A chapter can name the chapters it builds on, and the command refuses a link that points forward, so the order cannot contradict the links.
 Diffs stack the same way: a file split across chapters starts each chapter's diff from what the earlier chapters left.
 
+## Explainers and findings stay apart
+
+An explainer says how a line works, and a finding says what is wrong.
+The skill writes explainers with the chapters, so they stay true for as long as the code does.
+Findings have a severity and a status, change during the review and are stored separately.
+In the diff both are boxes under their line, and they look different so that an explanation never reads as criticism.
+
 ## Diffed from the merge base
 
 The skill diffs `merge-base(base, HEAD)..HEAD`, so chapters show what the branch

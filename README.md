@@ -18,11 +18,10 @@
 
 > I build this project with AI coding tools. I own the design, read selected parts of the implementation, and test every change thoroughly before it ships.
 
-Chapter Review splits a git branch's flat diff into logical chapters so you can
-read one topic at a time and track review progress. A Claude Code skill
-partitions the diff and writes a manifest inside `.git`, leaving your working
-tree clean. A VS Code extension shows that manifest as a tree with
-chapter-scoped diffs, per-hunk checkmarks, and findings from the agent.
+Chapter Review splits a git branch's flat diff into logical chapters that build on each other, so you can read one idea at a time and track your progress.
+A Claude Code skill partitions the diff and writes a manifest inside `.git`, leaving your working tree clean.
+A VS Code extension shows that manifest as a tree with chapter-scoped diffs and per-hunk checkmarks.
+Boxes in the diff explain lines that are hard to understand on their own and show the issues the agent found.
 
 Install the extension from the
 [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=kevinboss.chapter-review)
@@ -40,7 +39,8 @@ setup, and pre-release builds.
 To review a branch, open the repository in VS Code and ask Claude Code to run
 the `chapter-review` skill on the current branch. Open the Chapters view from
 the activity bar, expand a chapter, and select a file or hunk to inspect its
-chapter-scoped diff. Tick checkboxes as you review. See
+chapter-scoped diff. Read the explanations and issues under their lines, and
+tick checkboxes as you review. See
 [docs/extension.md](docs/extension.md) for the extension reference and
 [docs/design.md](docs/design.md) for how partitioning works.
 

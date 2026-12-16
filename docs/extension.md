@@ -34,18 +34,35 @@ When several chapters change one file, each diff starts from what the earlier ch
 You see the file grow from chapter to chapter, and only the current chapter's changes are highlighted.
 A new file can be split the same way.
 
-## Explainers
+## Boxes in the diff
 
-Some lines change behavior in a way the diff does not show.
-The skill explains those in a box directly under the line.
-Explainers describe the change and never judge it. Problems are [findings](#findings).
-The comment button in the diff's title bar hides all explainers and shows them again.
+Two kinds of boxes appear under the lines of a diff:
 
-An explainer about a removed line sits on the left side of the diff, so it shows only in the side-by-side view.
+- **Explainer**: says what a line changes when the diff does not show it.
+  Explainers describe the change and never judge it.
+- **Issue**: a [finding](#findings) of the agent, under the line it is about.
+  Its title carries the number from the tree (`Issue 2.1`).
+  The line below shows the severity, with the icon from the tree in its color, and whether the finding was verified.
+  The border and the icon beside the line stand out while the issue is open.
 
-The boxes are VS Code comments, so VS Code opens its Comments panel when the first one appears.
-Set `"comments.openView": "never"` to keep the panel closed.
-That setting also applies to other extensions that show comments, such as GitHub Pull Requests.
+The check mark on an issue's box resolves it, the same as ticking it in the tree.
+A resolved issue closes to its icon beside the line, and its box has a button to reopen it.
+
+A finding without a line sits under the first change of its range, and one about a whole file sits at the top.
+
+Clicking the icon beside a line closes or opens its box, and `Alt+F9` jumps to the next one.
+Two buttons in the diff's title bar hide and show all explainers and all issues.
+
+A box about a removed line or a deleted file sits on the left side of the diff, so it shows only in the side-by-side view.
+
+The boxes are VS Code comments, so two VS Code settings change how they behave:
+
+- `"comments.thread.experimental.style": "floating"` shows them as small windows beside their line instead of between the lines.
+  You can drag and resize them.
+  This setting is experimental in VS Code, so it can change or disappear.
+- `"comments.openView": "never"` keeps the Comments panel from opening when the first box appears.
+
+Both also apply to other extensions that show comments, such as GitHub Pull Requests.
 
 ## Review progress
 
@@ -60,6 +77,7 @@ Findings the agent records while you read sit inside the chapter they concern,
 pinned to a whole file, a hunk, or specific lines. Each finding carries a
 checkbox: ticking it marks the finding resolved and writes that status back to
 the manifest for the skill to read.
+The diff shows each finding as a [box](#boxes-in-the-diff) on its line.
 
 Clicking a finding opens its chapter's diff on the line the finding names, or on
 its range's first change when no line is set. A finding on a file the branch

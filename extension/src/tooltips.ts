@@ -39,6 +39,23 @@ export function issueTooltip(issue: Issue, outside: boolean): vscode.MarkdownStr
   return tooltip([header(issue), escapeHtml(issue.note), where, cause, link]);
 }
 
+/** The line above the text in an issue's box in the diff. */
+export function issueHeading(issue: Issue): string {
+  return [
+    issue.severity.toUpperCase(),
+    issue.confidence === "verified" ? "verified" : "suspected",
+    ...(isOpen(issue) ? [] : ["resolved"]),
+  ].join(" · ");
+}
+
+/** The text of an issue's box in the diff. */
+export function issueBody(issue: Issue): vscode.MarkdownString {
+  const cause = issue.cause && `caused by \`${escapeHtml(issue.cause.path)}\``;
+  const href = issueLink(issue);
+  const link = href !== undefined && `[Open link](<${href}>)`;
+  return html([escapeHtml(issue.note), cause, link]);
+}
+
 /**
  * Chapter row: the id the CLI takes, the chapter's own summary, then the chapters
  * it builds on, as their rows read.
@@ -67,8 +84,11 @@ export function textTooltip(text: string): vscode.MarkdownString {
 
 /** Paragraphs, then the marker, which stays last so nothing renders after it. */
 function tooltip(paragraphs: (string | undefined | false)[]): vscode.MarkdownString {
-  const body = paragraphs.filter(Boolean).join("\n\n");
-  const md = new vscode.MarkdownString(`${body}\n\n${KEEP_OPEN}`, true);
+  return html([...paragraphs, KEEP_OPEN]);
+}
+
+function html(paragraphs: (string | undefined | false)[]): vscode.MarkdownString {
+  const md = new vscode.MarkdownString(paragraphs.filter(Boolean).join("\n\n"), true);
   md.supportHtml = true;
   return md;
 }

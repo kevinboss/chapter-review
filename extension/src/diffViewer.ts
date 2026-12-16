@@ -2,8 +2,8 @@ import * as path from "node:path";
 import * as vscode from "vscode";
 import { changeLineFor } from "./changeLine";
 import { applyHunks, scopedLine, scopedOldLine } from "./diffScope";
-import { ExplainerThreads, PlacedExplainer } from "./explainers";
-import { gitShow, gitUri, patchedUri, PatchedContentProvider } from "./gitContent";
+import { Box, LineBoxes } from "./boxes";
+import { gitShow, gitUri, patchedUri, PatchedContentProvider, reviewUriPath } from "./gitContent";
 import {
   chapterNumber,
   earlierHunks,
@@ -12,10 +12,14 @@ import {
   fileHunks,
   Hunk,
   Issue,
+  issueIcon,
+  issueNumber,
+  isOpen,
   isOutsideDiff,
   Manifest,
   UnassignedEntry,
 } from "./model";
+import { issueBody, issueHeading } from "./tooltips";
 import { FileNode, HunkNode, IssueNode } from "./tree";
 
 type Entry = FileEntry | UnassignedEntry;
@@ -29,9 +33,14 @@ export class DiffViewer {
   constructor(
     private readonly folderUri: vscode.Uri,
     private readonly patchedDocs: PatchedContentProvider,
-    private readonly explainers: ExplainerThreads,
-    private readonly roundManifest: (round: number) => Manifest | undefined
+    private readonly boxes: LineBoxes,
+    /** Every round's manifest, oldest first. The last one holds all the findings. */
+    private readonly rounds: () => Manifest[]
   ) {}
+
+  private roundManifest(round: number): Manifest | undefined {
+    return this.rounds().find((m) => m.round === round);
+  }
 
   /** Diff for a file or hunk node, from its round's start to that round's head. */
   openDiff(node: FileNode | HunkNode): Promise<void> {
@@ -94,26 +103,7 @@ export class DiffViewer {
   ): Promise<void> {
     const title = `${path.posix.basename(entry.path)} (${ownerTitle(m, ownerId)})`;
     const { left, right, scoped } = await this.prepare(m, ownerId, entry);
-    const at = await (async (): Promise<number | undefined> => {
-      if (scoped && entry.hunks) {
-        // A hunk from outside this entry misses the map. No line at all then:
-        // defaulting to 1 read as if the finding were at the top of the file.
-        const focus = focusHunk ?? entry.hunks[0];
-        return (
-          (focusLine === undefined
-            ? undefined
-            : scopedLine(focusLine, scoped.applied, scoped.all)) ??
-          (focus === undefined ? undefined : scoped.changeLines.get(focus))
-        );
-      }
-      if (entry.status === "deleted") {
-        return undefined;
-      }
-      return (
-        focusLine ??
-        (focusHunk && (await changeLineFor(this.folderUri.fsPath, m, entry, focusHunk)))
-      );
-    })();
+    const at = await this.rightLine(m, entry, scoped, focusHunk ?? entry.hunks?.[0], focusLine);
     const line = at === undefined ? undefined : Math.max(0, at - 1);
     const options: vscode.TextDocumentShowOptions =
       line === undefined ? {} : { selection: new vscode.Range(line, 0, line, 0) };
@@ -121,18 +111,49 @@ export class DiffViewer {
   }
 
   /**
-   * Fills diffs left open across an extension restart, such as after an update.
-   * VS Code keeps the tabs but drops the explainers.
+   * Where `line` of the head file, or else the first change of `hunk`, sits on the
+   * right side of an entry's diff.
    */
-  async restore(manifests: Manifest[]): Promise<void> {
+  private async rightLine(
+    m: Manifest,
+    entry: Entry,
+    scoped: PreparedDiff["scoped"],
+    hunk: Hunk | undefined,
+    line: number | undefined
+  ): Promise<number | undefined> {
+    if (scoped) {
+      // A hunk from outside this entry misses the map. No line at all then:
+      // defaulting to 1 read as if the finding were at the top of the file.
+      return (
+        (line === undefined ? undefined : scopedLine(line, scoped.applied, scoped.all)) ??
+        (hunk && scoped.changeLines.get(hunk))
+      );
+    }
+    if (entry.status === "deleted") {
+      return undefined;
+    }
+    return line ?? (hunk && (await changeLineFor(this.folderUri.fsPath, m, entry, hunk)));
+  }
+
+  /**
+   * Brings the review's open tabs up to date with the manifest: a finding added,
+   * changed or resolved, and everything a tab lost when the extensions restarted.
+   */
+  async refresh(): Promise<void> {
+    const inputs = vscode.window.tabGroups.all.flatMap((g) => g.tabs).map((t) => t.input);
     const open = new Set(
-      vscode.window.tabGroups.all
-        .flatMap((g) => g.tabs)
-        .flatMap(({ input }) =>
-          input instanceof vscode.TabInputTextDiff ? [pairKey(input.original, input.modified)] : []
-        )
+      inputs.flatMap((i) =>
+        i instanceof vscode.TabInputTextDiff ? [pairKey(i.original, i.modified)] : []
+      )
     );
-    for (const m of manifests) {
+    const files = inputs.flatMap((i) => (i instanceof vscode.TabInputText ? [i.uri] : []));
+    for (const m of this.rounds()) {
+      for (const uri of files) {
+        const file = reviewUriPath(uri);
+        if (file !== undefined && uri.toString() === gitUri(m.headSha, file).toString()) {
+          this.placeOutside(m, file);
+        }
+      }
       const owners: [string, Entry[]][] = [
         ...m.chapters.map((ch): [string, Entry[]] => [ch.id, ch.files]),
         ["unassigned", m.unassigned],
@@ -156,6 +177,11 @@ export class DiffViewer {
       all: fileHunks(m, entry.path),
     };
     const changeLines = scoped && (await this.fillScoped(m, entry, left, right, earlier, scoped.applied));
+    const prepared: PreparedDiff = {
+      left,
+      right,
+      scoped: scoped && changeLines && { ...scoped, changeLines },
+    };
 
     const lineOf = (e: Explainer): number | undefined => {
       if (!scoped) return e.line;
@@ -163,17 +189,44 @@ export class DiffViewer {
         ? scopedOldLine(e.line, earlier)
         : scopedLine(e.line, scoped.applied, scoped.all);
     };
-    const placedOn = (side: Explainer["side"]): PlacedExplainer[] =>
+    const explained = (side: Explainer["side"]): Box[] =>
       explainersOf(entry)
         .filter((e) => e.side === side)
         .flatMap((e) => {
           const line = lineOf(e);
-          return line === undefined ? [] : [{ line, text: e.text }];
+          return line === undefined ? [] : [explainerBox(ownerId, e, line)];
         });
-    const author = `Chapter ${chapterNumber(ownerId) ?? ownerId}`;
-    this.explainers.set(left, author, placedOn("old"));
-    this.explainers.set(right, author, placedOn(undefined));
-    return { left, right, scoped: scoped && changeLines && { ...scoped, changeLines } };
+
+    const issues = this.issuesOf(m).filter(
+      (i) => i.path === entry.path && (i.chapterId ?? "unassigned") === ownerId
+    );
+    // A deleted file has nothing on the right to put a box under.
+    const oldSide = entry.status === "deleted";
+    const found = await Promise.all(
+      issues.map(async (i): Promise<Box> => {
+        if (oldSide) {
+          const start = i.hunk?.oldStart;
+          return issueBox(i, start === undefined ? undefined : scopedOldLine(start, earlier));
+        }
+        return issueBox(i, await this.rightLine(m, entry, prepared.scoped, focusHunkFor(i, entry), i.line));
+      })
+    );
+    this.boxes.set(left, [...explained("old"), ...(oldSide ? found : [])]);
+    this.boxes.set(right, [...explained(undefined), ...(oldSide ? [] : found)]);
+    return prepared;
+  }
+
+  private issuesOf(m: Manifest): Issue[] {
+    return (this.rounds().at(-1)?.issues ?? []).filter((i) => i.round === m.round);
+  }
+
+  private placeOutside(m: Manifest, file: string): void {
+    this.boxes.set(
+      gitUri(m.headSha, file),
+      this.issuesOf(m)
+        .filter((i) => i.path === file && isOutsideDiff(m, i))
+        .map((i) => issueBox(i, i.line))
+    );
   }
 
   private async fillScoped(
@@ -202,6 +255,7 @@ export class DiffViewer {
    * was read against. "Open File" still reaches the working copy from there.
    */
   private async openOutside(issue: Issue, at: number, m: Manifest): Promise<void> {
+    this.placeOutside(m, issue.path);
     try {
       const doc = await vscode.workspace.openTextDocument(gitUri(m.headSha, issue.path));
       const line = Math.max(0, at - 1);
@@ -270,6 +324,31 @@ const pairKey = (left: vscode.Uri, right: vscode.Uri): string =>
 
 function explainersOf(entry: Entry): Explainer[] {
   return ("explainers" in entry ? entry.explainers : undefined) ?? [];
+}
+
+function explainerBox(ownerId: string, e: Explainer, line: number): Box {
+  return {
+    kind: "explainer",
+    key: `${String(e.line)}:${e.text}`,
+    line,
+    title: "Explainer",
+    icon: "lightbulb",
+    heading: `Chapter ${chapterNumber(ownerId) ?? ownerId}`,
+    body: new vscode.MarkdownString(e.text),
+  };
+}
+
+function issueBox(issue: Issue, line: number | undefined): Box {
+  return {
+    kind: "issue",
+    key: issue.id,
+    line,
+    title: `Issue ${issueNumber(issue.id) ?? issue.id}`,
+    icon: issueIcon(issue),
+    heading: issueHeading(issue),
+    body: issueBody(issue),
+    resolved: !isOpen(issue),
+  };
 }
 
 function ownerTitle(m: Manifest, ownerId: string): string {

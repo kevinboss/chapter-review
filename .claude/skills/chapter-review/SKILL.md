@@ -93,7 +93,7 @@ Commands: `write [file] [--dry-run]` installs a partition draft, `repin [--dry-r
 
    Write one to three short sentences: what happens now, and what happened before when that differs. Never restate the line.
 
-   An explainer doesn't judge either. Something wrong is a finding (step 8), and a line can have both. The reviewer reads the explainers before the findings, so an explainer says how the line works and leaves out what is wrong with it. When the problem is all there is to say, record only the finding.
+   An explainer doesn't judge either. Something wrong is a finding (step 8), and a line can have both. The finding has a box of its own in the same diff, so the explainer says how the line works and leaves out what is wrong with it. When the problem is all there is to say, record only the finding.
 
    A change repeated in many places gets one explainer at its first place, or none when it is obvious.
    Most chapters need a few at most. When every hunk has one, the reviewer can't tell which lines matter.
@@ -122,7 +122,7 @@ Commands: `write [file] [--dry-run]` installs a partition draft, `repin [--dry-r
 
 10. **Record the findings.** Run `chapter-review issue add --path … --severity … --note "…"` once per problem from step 8, so two problems joined by an "and" are two calls, while a consequence of the same mechanism stays in its note (step 8's exception). Add `--line N` for every finding about specific code (see step 8). The owning chapter is inferred from the path and the line; when the path spans several chapters and the line sits in none of their ranges, add `--chapter ch-N`, and the command warns if it has to guess. A finding about a whole range takes `--hunk oldStart,oldLines,newStart,newLines` instead, which selects the chapter owning that range and pins the finding to it. Add `--confidence verified` only for findings that met step 8's test — you looked outside the diff to confirm them. Skip this step when the branch is clean.
 
-11. **Hand over at chapter 1.** Relay the `write` summary line, list the chapter titles in order with each one's open finding count, and invite the reviewer to start reading chapter 1. Don't spell out the findings themselves yet; [Walking the chapters](#walking-the-chapters) says when they come up.
+11. **Hand over at chapter 1.** Relay the `write` summary line, list the chapter titles in order with each one's open finding count, and invite the reviewer to start reading chapter 1. Don't spell out the findings yourself: the extension shows each one in a box on its line, and [Walking the chapters](#walking-the-chapters) says when you go through them.
 
 ## Reviewing the working tree
 
@@ -177,12 +177,14 @@ The contract is `chapters.schema.json` (draft-07), the worked example is `exampl
 The review goes one chapter at a time, in manifest order.
 Each chapter has two phases: first the reviewer reads the code, then you go through the chapter's findings together.
 Keep them in that order and don't run ahead into the next chapter.
-Findings read before the code shape how the code gets read, which is why step 11 hands over with counts only.
+The extension shows every finding in a box on its line, so the reviewer usually knows the findings before you go through them.
+The second phase is there to decide what happens to each one.
 
 **Reading phase.**
 The reviewer opens the chapter's files and asks questions, which you answer as [Follow-up review](#follow-up-review-focus-driven) describes.
 Answer the question asked and don't bring up the chapter's recorded findings unprompted.
-When a question lands on code a recorded finding already covers, name that finding's id in one line so the reviewer knows it is queued, and keep the discussion for the findings phase.
+When a question lands on code a recorded finding already covers, name that finding's id in one line and keep the discussion for the findings phase.
+When the question is about the finding itself, because they are looking at its box, answer it and apply their decision right away if they make one.
 When the reviewer raises a new problem, record it with `issue add` right away.
 It lands in whichever chapter owns the path, and that is often not the chapter being read, so say which chapter it went to and carry on with the reading.
 
@@ -190,6 +192,7 @@ It lands in whichever chapter owns the path, and that is often not the chapter b
 It starts when the reviewer says they are done reading ("done with the files", "let's go through the issues", "findings?").
 Wait for that signal: a focus that wanders into another chapter's file is usually a look for context, not a switch.
 Run `chapter-review issue list` and take the chapter's open findings in id order, the ones added during reading included.
+Findings the reviewer resolves on their boxes while reading are settled.
 Present one finding per message: where it sits and the mechanism, against the code as it is now.
 Then wait for the reviewer's decision and apply it before moving on: keep it open as written, revise it (`issue set`), `verify` or `unverify` it, `resolve` it, `rm` it, or post it to the pull request, which resolves it once the comment is up (see below).
 When the last one is settled, say the chapter is done and name the next chapter, whose reading phase starts next.

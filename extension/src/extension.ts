@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import * as vscode from "vscode";
 import { clearReviewState, confirmClear, hasReviewState, restoreParked } from "./clear";
 import { DiffViewer } from "./diffViewer";
-import { ExplainerThreads } from "./explainers";
+import { LineBoxes } from "./boxes";
 import { FocusStore, focusForNode, resolveFocus } from "./focus";
 import {
   GIT_SCHEME,
@@ -34,6 +34,7 @@ const MANIFEST_PATH = `${PROTOCOL_DIR}/chapters.json`;
 const PROGRESS_PATH = `${PROTOCOL_DIR}/progress.json`;
 const VIEW_MODE_KEY = "chapterReview.viewMode";
 const EXPLAINERS_KEY = "chapterReview.explainers";
+const ISSUES_KEY = "chapterReview.issues";
 // Gates the destructive Clear Review entry in the view's menu.
 const HAS_MANIFEST_KEY = "chapterReview.hasManifest";
 // Holds back the "No chapter manifest found" welcome until the first load has
@@ -104,11 +105,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   // The rounds as the host holds them: what the tree reads, plus where each
   // round's checkmarks are written. `outdated` marks a current manifest left in
   // an older format, which the view names instead of raising an error.
-  const state: { rounds: HostRound[]; outdated: boolean; restored: boolean } = {
-    rounds: [],
-    outdated: false,
-    restored: false,
-  };
+  const state: { rounds: HostRound[]; outdated: boolean } = { rounds: [], outdated: false };
   const roundOf = (n: number | undefined): HostRound | undefined =>
     state.rounds.find((r) => r.manifest.round === n);
   void vscode.commands.executeCommand("setContext", VIEW_MODE_KEY, viewMode);
@@ -122,12 +119,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     manageCheckboxStateManually: true,
   });
 
-  const explainers = new ExplainerThreads(context.workspaceState.get<boolean>(EXPLAINERS_KEY, true));
-  const diffViewer = new DiffViewer(
-    folderUri,
-    patchedDocs,
-    explainers,
-    (n) => provider.roundView(n)?.manifest
+  const boxes = new LineBoxes(context.extensionUri, {
+    explainer: context.workspaceState.get<boolean>(EXPLAINERS_KEY, true),
+    issue: context.workspaceState.get<boolean>(ISSUES_KEY, true),
+  });
+  const diffViewer = new DiffViewer(folderUri, patchedDocs, boxes, () =>
+    provider.rounds.map((r) => r.manifest)
   );
 
   function updateSummary(): void {
@@ -187,10 +184,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     }
     state.rounds = rounds;
     provider.rounds = rounds;
-    if (!state.restored && rounds.length > 0) {
-      state.restored = true;
-      await diffViewer.restore(rounds.map((r) => r.manifest));
-    }
+    void diffViewer.refresh();
     await refreshStaleness();
 
     const slow = setTimeout(() => {
@@ -372,6 +366,17 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       );
       return;
     }
+    await diffViewer.refresh();
+  }
+
+  async function setBoxResolved(thread: vscode.CommentThread, resolved: boolean): Promise<void> {
+    const id = boxes.issueOf(thread);
+    if (id === undefined) {
+      return;
+    }
+    await setIssuesResolved([{ id, resolved }]);
+    provider.refresh();
+    updateSummary();
   }
 
   // Throws the whole review away: the partition, the findings, the checkmarks
@@ -402,7 +407,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       );
       return;
     }
-    explainers.clear();
+    boxes.clear();
     await releasePins(folderUri.fsPath);
     if (restores && parkName !== undefined) {
       try {
@@ -421,9 +426,18 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
   context.subscriptions.push(
     view,
-    explainers,
+    boxes,
     vscode.commands.registerCommand("chapterReview.toggleExplainers", () =>
-      context.workspaceState.update(EXPLAINERS_KEY, explainers.toggle())
+      context.workspaceState.update(EXPLAINERS_KEY, boxes.toggle("explainer"))
+    ),
+    vscode.commands.registerCommand("chapterReview.toggleIssues", () =>
+      context.workspaceState.update(ISSUES_KEY, boxes.toggle("issue"))
+    ),
+    vscode.commands.registerCommand("chapterReview.resolveIssue", (thread: vscode.CommentThread) =>
+      setBoxResolved(thread, true)
+    ),
+    vscode.commands.registerCommand("chapterReview.reopenIssue", (thread: vscode.CommentThread) =>
+      setBoxResolved(thread, false)
     ),
     vscode.workspace.registerTextDocumentContentProvider(
       GIT_SCHEME,

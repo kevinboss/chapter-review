@@ -81,6 +81,9 @@ export class PatchedContentProvider implements vscode.TextDocumentContentProvide
   readonly onDidChange = this.changed.event;
 
   set(uri: vscode.Uri, text: string): void {
+    if (this.docs.get(uri.toString()) === text) {
+      return;
+    }
     this.docs.set(uri.toString(), text);
     this.changed.fire(uri);
   }

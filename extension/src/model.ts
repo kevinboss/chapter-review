@@ -117,6 +117,16 @@ export function isOpen(issue: Issue): boolean {
   return issue.status !== "resolved";
 }
 
+export type IssueIcon = "error" | "warning" | "info";
+
+/** The icon of an issue, on its row and in its box. A resolved one is never alarming. */
+export function issueIcon(issue: Issue): IssueIcon {
+  if (!isOpen(issue) || issue.severity === "low") {
+    return "info";
+  }
+  return issue.severity === "critical" ? "error" : "warning";
+}
+
 /**
  * The finding's link as a normalized http(s) URL, undefined for anything else.
  * The manifest is a plain file in `.git`, so a hand-edited `url` must not reach
