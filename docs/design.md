@@ -5,6 +5,12 @@
 Each hunk lives in exactly one chapter, or in `unassigned`. A counter such as
 "12 of 47 hunks reviewed" then adds up, and no hunk appears twice in the tree.
 
+## Chapters in building order
+
+Chapters follow the order someone would have built the branch in, each adding one idea to the ones before it.
+A chapter can name the chapters it builds on, and the command refuses a link that points forward, so the order cannot contradict the links.
+Diffs stack the same way: a file split across chapters starts each chapter's diff from what the earlier chapters left.
+
 ## Diffed from the merge base
 
 The skill diffs `merge-base(base, HEAD)..HEAD`, so chapters show what the branch

@@ -144,6 +144,12 @@
         "title": "Open Link",
         "category": "Chapter Review",
         "icon": "$(link-external)"
+      },
+      {
+        "command": "chapterReview.toggleExplainers",
+        "title": "Show or Hide Explainers",
+        "category": "Chapter Review",
+        "icon": "$(comment)"
       }
     ],
     "menus": {
@@ -195,6 +201,11 @@
       "editor/title": [
         {
           "command": "chapterReview.openFile",
+          "when": "resourceScheme == chapter-review-patched || resourceScheme == chapter-review-git",
+          "group": "navigation"
+        },
+        {
+          "command": "chapterReview.toggleExplainers",
           "when": "resourceScheme == chapter-review-patched || resourceScheme == chapter-review-git",
           "group": "navigation"
         }

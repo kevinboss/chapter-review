@@ -71,8 +71,8 @@ export function reviewUriPath(uri: vscode.Uri): string | undefined {
 }
 
 /**
- * Holds the chapter-scoped virtual documents built by the DiffViewer (merge-base
- * content plus only the chapter's hunks). Keyed by URI; re-opening a diff
+ * Holds the chapter-scoped virtual documents built by the DiffViewer (the file
+ * before and after a chapter's hunks). Keyed by URI; re-opening a diff
  * overwrites the entry and fires a change so an open editor refreshes.
  */
 export class PatchedContentProvider implements vscode.TextDocumentContentProvider {

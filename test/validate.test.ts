@@ -165,6 +165,23 @@ const cases: Case[] = [
     },
     expectError: "unknown property",
   },
+  { name: "a chapter can build on one before it", mutate: (m) => (at(m.chapters, 1).buildsOn = ["ch-1"]), expectError: null },
+  { name: "a chapter cannot build on one after it", mutate: (m) => (at(m.chapters, 0).buildsOn = ["ch-2"]), expectError: "which comes after it" },
+  { name: "a chapter cannot build on itself", mutate: (m) => (at(m.chapters, 0).buildsOn = ["ch-1"]), expectError: "builds on itself" },
+  { name: "round 1 has no other chapters to build on", mutate: (m) => (at(m.chapters, 0).buildsOn = ["ch-9"]), expectError: "which is not a chapter" },
+  {
+    name: "a later round can build on a chapter only an earlier round holds",
+    mutate: (m) => {
+      m.round = 2;
+      at(m.chapters, 0).buildsOn = ["ch-9"];
+    },
+    expectError: null,
+  },
+  { name: "an empty buildsOn is rejected", mutate: (m) => (at(m.chapters, 0).buildsOn = []), expectError: "non-empty array of chapter ids" },
+  { name: "an explainer on the old side is accepted", mutate: (m) => (fileOf(m, 0, 0).explainers = [{ line: 3, side: "old", text: "x" }]), expectError: null },
+  { name: "an explainer needs text", mutate: (m) => (fileOf(m, 0, 0).explainers = [{ line: 3, text: " " }]), expectError: "text must be a non-empty string" },
+  { name: "an explainer needs a line", mutate: (m) => (fileOf(m, 0, 0).explainers = [{ text: "x" }]), expectError: "line must be an integer from 1" },
+  { name: "quarantined files take no explainers", mutate: (m) => (at(m.unassigned ?? [], 0).explainers = [{ line: 1, text: "x" }]), expectError: "unknown property" },
   // Checkmarks live in progress.json alone; the manifest has no `reviewed` key.
   { name: "reviewed in the manifest is rejected", mutate: (m) => (m.reviewed = [{ path: "src/auth/oidc.ts", digest: "abcd1234" }]), expectError: "unknown property" },
 ];

@@ -14,12 +14,22 @@ export interface Hunk {
   newLines: number;
 }
 
+/** What a line changes that the diff does not show. */
+export interface Explainer {
+  /** 1-based line in the file at headSha, or at fromSha when `side` is "old". */
+  line: number;
+  /** "old" for a line the diff removes. */
+  side?: "old";
+  text: string;
+}
+
 export interface FileEntry {
   path: string;
   oldPath?: string;
   status: FileStatus;
   hunks?: Hunk[];
   note?: string;
+  explainers?: Explainer[];
   reason?: string;
 }
 
@@ -27,6 +37,8 @@ export interface Chapter {
   id: string;
   title: string;
   description?: string;
+  /** Earlier chapters whose code this one uses or extends. */
+  buildsOn?: string[];
   files: FileEntry[];
 }
 

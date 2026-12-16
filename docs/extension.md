@@ -18,7 +18,8 @@ appear inside a chapter, mirroring the native git views.
 Rows are numbered: a chapter reads `2 · <title>` and its findings read `2.1`,
 `2.2` because findings are numbered inside their chapter. Refer to "chapter 2"
 or "2.1" in your coding agent instead of pasting a title; the skill resolves
-them to `ch-2` and `iss-2.1`. The full id appears in the row's tooltip.
+them to `ch-2` and `iss-2.1`. The full id appears in the row's tooltip, together
+with what the chapter is about and which earlier chapters it builds on.
 
 Selecting any row updates the focus pointer so your next question to the agent
 targets what you are looking at.
@@ -28,6 +29,23 @@ targets what you are looking at.
 Clicking a file or hunk opens a diff showing only that chapter's changes, even
 when other chapters touch the same file. The cursor lands on the first changed
 line. Diffs follow the style of the native git history view.
+
+When several chapters change one file, each diff starts from what the earlier chapters left.
+You see the file grow from chapter to chapter, and only the current chapter's changes are highlighted.
+A new file can be split the same way.
+
+## Explainers
+
+Some lines change behavior in a way the diff does not show.
+The skill explains those in a box directly under the line.
+Explainers describe the change and never judge it. Problems are [findings](#findings).
+The comment button in the diff's title bar hides all explainers and shows them again.
+
+An explainer about a removed line sits on the left side of the diff, so it shows only in the side-by-side view.
+
+The boxes are VS Code comments, so VS Code opens its Comments panel when the first one appears.
+Set `"comments.openView": "never"` to keep the panel closed.
+That setting also applies to other extensions that show comments, such as GitHub Pull Requests.
 
 ## Review progress
 

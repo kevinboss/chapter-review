@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "round": 1,
   "base": "main",
   "head": "feat/auth-rewrite",
@@ -28,8 +28,19 @@
     {
       "id": "ch-2",
       "title": "Add OIDC provider",
+      "description": "With the old middleware gone, nothing signs users in. This adds the provider that does.",
+      "buildsOn": ["ch-1"],
       "files": [
-        { "path": "src/auth/oidc.ts", "status": "added" },
+        {
+          "path": "src/auth/oidc.ts",
+          "status": "added",
+          "explainers": [
+            {
+              "line": 18,
+              "text": "The provider's keys are fetched once at startup and reused. Checking a login used to read the session store. Now it needs no lookup at all."
+            }
+          ]
+        },
         {
           "path": "src/server.ts",
           "status": "modified",

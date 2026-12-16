@@ -176,13 +176,23 @@ const CHAPTERS = [
     title: "Remove the legacy email notifier",
     description: "Synchronous SMTP alerting goes away; call sites move to the new notifier in ch-2.",
   },
-  { id: "ch-2", title: "Introduce queue-based notifications" },
+  {
+    id: "ch-2",
+    title: "Introduce queue-based notifications",
+    description: "With the email notifier gone, orders alert nobody. This chapter sends the alerts through a queue.",
+    buildsOn: ["ch-1"],
+  },
   {
     id: "ch-3",
     title: "Rename Guard to Ensure",
     description: "Mechanical rename, one call site.",
   },
-  { id: "ch-4", title: "Update tests for notifier injection" },
+  {
+    id: "ch-4",
+    title: "Update tests for notifier injection",
+    description: "The order service takes a notifier now, so its tests pass one in.",
+    buildsOn: ["ch-2"],
+  },
   { id: "ch-5", title: "Bump xunit to 2.7.0" },
 ];
 
@@ -264,7 +274,7 @@ function emitEntry(owner: string, { file, hunks }: Entry): FileEntry {
 }
 
 const manifest: Manifest = {
-  version: 2,
+  version: 3,
   round: 1,
   base: "main",
   head: "feat/queue-notifications",

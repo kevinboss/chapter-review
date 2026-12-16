@@ -303,11 +303,11 @@ test("a corrupt manifest does not overwrite the backup, and is recovered from it
 test("a manifest in an older format is named as such and replaced", () => {
   withRepo((repo) => {
     mkdirSync(path.dirname(repo.manifestPath), { recursive: true });
-    writeFileSync(repo.manifestPath, JSON.stringify({ version: 1, chapters: [], unassigned: [] }));
+    writeFileSync(repo.manifestPath, JSON.stringify({ version: 2, chapters: [], unassigned: [] }));
 
     const r = cli(["write"], { cwd: repo.dir, input: draft(repo, OK_CHAPTERS) });
     assert.equal(r.code, 0, r.all);
     assert.match(r.err, /is in an older format; there is no earlier backup to keep/);
-    assert.equal(readJsonAs<{ version: number }>(repo.manifestPath).version, 2);
+    assert.equal(readJsonAs<{ version: number }>(repo.manifestPath).version, 3);
   });
 });

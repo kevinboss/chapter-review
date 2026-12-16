@@ -11,6 +11,15 @@ export interface Hunk {
 
 export type FileStatus = "added" | "modified" | "deleted" | "renamed";
 
+/** A note on one line whose effect the diff doesn't show. */
+export interface Explainer {
+  /** 1-based line in the file at headSha, or at fromSha when `side` is "old". */
+  line: number;
+  /** "old" for a line the diff removes. */
+  side?: "old";
+  text: string;
+}
+
 export interface FileEntry {
   path: string;
   oldPath?: string;
@@ -18,6 +27,7 @@ export interface FileEntry {
   /** Absent = the file's entire diff belongs to this entry. */
   hunks?: Hunk[];
   note?: string;
+  explainers?: Explainer[];
 }
 
 export interface UnassignedEntry {
@@ -32,6 +42,8 @@ export interface Chapter {
   id: string;
   title: string;
   description?: string;
+  /** Earlier chapters whose code this one uses or extends. */
+  buildsOn?: string[];
   files: FileEntry[];
 }
 
@@ -81,7 +93,7 @@ export interface ReviewedUnit {
 }
 
 export interface Manifest {
-  version: 2;
+  version: 3;
   /** "worktree" when headSha is a snapshot of the working tree, which has one round. */
   mode?: "worktree";
   /** 1 for the first review of the branch; each write after the head moved adds one. */
@@ -155,7 +167,7 @@ function parseJson(text: string): unknown {
 /** Narrowing companion to the checks in parseManifest, so it needs no cast. */
 function hasManifestShape(m: Record<string, unknown>): m is Manifest & Record<string, unknown> {
   return (
-    m.version === 2 &&
+    m.version === 3 &&
     (m.mode === undefined || m.mode === "worktree") &&
     Array.isArray(m.chapters) &&
     Array.isArray(m.unassigned) &&
@@ -185,10 +197,10 @@ export function parseManifest(text: string): Manifest {
   }
   const m: Record<string, unknown> = { ...parsed };
   // Reported individually, since each says something different about the file.
-  if (typeof m.version === "number" && m.version < 2) {
+  if (typeof m.version === "number" && m.version < 3) {
     throw new OutdatedManifestError(`chapters.json is in format ${String(m.version)}, older than this release reads`);
   }
-  if (m.version !== 2) {
+  if (m.version !== 3) {
     throw new Error(`unsupported chapters.json version: ${String(m.version)}`);
   }
   if (!Array.isArray(m.chapters) || !Array.isArray(m.unassigned)) {
@@ -237,4 +249,16 @@ export function fileHunks(m: Manifest, path: string): Hunk[] {
   return allEntries(m)
     .filter((e) => e.path === path)
     .flatMap((e) => e.hunks ?? []);
+}
+
+/**
+ * The ranges of `path` that chapters before `ownerId` claim. Unassigned is read
+ * last, so every chapter comes before it.
+ */
+export function earlierHunks(m: Manifest, ownerId: string, path: string): Hunk[] {
+  const at = m.chapters.findIndex((c) => c.id === ownerId);
+  return (at === -1 ? m.chapters : m.chapters.slice(0, at))
+    .flatMap((c) => c.files)
+    .filter((f) => f.path === path)
+    .flatMap((f) => f.hunks ?? []);
 }

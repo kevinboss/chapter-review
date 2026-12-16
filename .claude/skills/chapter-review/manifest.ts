@@ -457,6 +457,23 @@ function rangeFollowing(manifest: Manifest, p: string, stored: Hunk, start: numb
     .find((h) => h.newLines === 0 && h.newStart === start);
 }
 
+/**
+ * The claimed range an insertion became in the same round. It has no old lines to
+ * be recognised by, and the parts of a split new file all share one old position,
+ * so only its new lines tell which one it is.
+ */
+function insertionFollowing(
+  manifest: Manifest,
+  p: string,
+  stored: Hunk,
+  moveLine: (line: number) => MovedLine
+): Hunk | undefined {
+  if (stored.oldLines > 0) return undefined;
+  const { line, change } = moveLine(stored.newStart);
+  // A removed first line reports the line above its gap, which is another range's.
+  return rangeFollowing(manifest, p, stored, change === "removed" && stored.newStart > 1 ? line + 1 : line);
+}
+
 /** Where a carried finding lands, and what about the move the caller must report. */
 interface Placement {
   path: string;
@@ -495,7 +512,8 @@ function placeInDiff(
         ? rangeFollowing(manifest, path, issue.hunk, rangeStart)
         : issue.hunk === undefined
           ? undefined
-          : rekey(manifest, path, issue.hunk);
+          : (insertionFollowing(manifest, path, issue.hunk, (l) => moveLine(issue.path, path, l)) ??
+            rekey(manifest, path, issue.hunk));
   // A removed line has no counterpart to point at, and the line beside the gap
   // reads as what the note is about. The range still files the finding.
   const gone = moved?.change === "removed";
@@ -528,8 +546,12 @@ function placeOutside(
   if (issue.cause === undefined || causePath === undefined) {
     return { path: issue.path, line: moved?.line, lineChange: moved?.change, lostCause: issue.cause?.path };
   }
+  const { path: causeFrom, hunk: storedCause } = issue.cause;
   const causeHunk =
-    issue.cause.hunk === undefined ? undefined : rekey(manifest, causePath, issue.cause.hunk);
+    storedCause === undefined
+      ? undefined
+      : (insertionFollowing(manifest, causePath, storedCause, (l) => moveLine(causeFrom, causePath, l)) ??
+        rekey(manifest, causePath, storedCause));
   return {
     path: issue.path,
     line: moved?.line,
@@ -745,7 +767,9 @@ export function carryReviewed(
         ? undefined
         : follow !== undefined
           ? follow(u.path, path, u.hunk)
-          : rekey(newManifest, path, u.hunk);
+          : ((moveLine &&
+              insertionFollowing(newManifest, path, u.hunk, (l) => moveLine(u.path, path, l))) ??
+            rekey(newManifest, path, u.hunk));
     // Two old ranges can land on one new range when hunks merge; the first wins.
     const key = `${path}\0${hunk ? `${hunk.oldStart},${hunk.oldLines},${hunk.newStart},${hunk.newLines}` : ""}`;
     if (taken.has(key)) {

@@ -24,7 +24,7 @@ import {
   withIssues,
 } from "./manifest.ts";
 import { isManifest, validateManifest } from "./validate.ts";
-import { coverageErrors, moveLine, parseHunks, roundDiff } from "./diff.ts";
+import { coverageErrors, explainerErrors, moveLine, parseHunks, roundDiff } from "./diff.ts";
 import { archiveRound, clearRounds, earlierRounds, roundBase, roundCommits } from "./rounds.ts";
 import type { Issue, Manifest, ManifestStats, MovedLine, ReviewedUnit } from "./types.ts";
 
@@ -385,14 +385,18 @@ function assertCoversDiff(manifest: Manifest, repinning: boolean): Coverage {
             `  If the author only rebased, \`chapter-review repin\` moves round ${String(manifest.round - 1)} to the new head.`
     );
   }
-  const errors = coverageErrors(manifest, diffText);
-  if (errors.length === 0 || repinning) return { checked: true, gaps: errors };
+  const gaps = coverageErrors(manifest, diffText);
+  if (repinning) return { checked: true, gaps };
+  const errors = [...gaps, ...explainerErrors(manifest, diffText)];
+  if (errors.length === 0) return { checked: true, gaps };
   console.error("chapter-review: change refused, the partition does not match the diff:");
   for (const e of errors) console.error(`  - ${e}`);
-  console.error(
-    "  Every hunk belongs to exactly one chapter, or to unassigned with a reason."
-  );
-  if (manifest.round > 1) {
+  if (gaps.length > 0) {
+    console.error(
+      "  Every hunk belongs to exactly one chapter, or to unassigned with a reason."
+    );
+  }
+  if (gaps.length > 0 && manifest.round > 1) {
     console.error(
       `  This is round ${String(manifest.round)}: partition \`git diff -M --unified=3 ` +
         `${manifest.fromSha}..HEAD\`, what changed since round ${String(manifest.round - 1)}.`

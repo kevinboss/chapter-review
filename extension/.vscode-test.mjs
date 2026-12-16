@@ -32,7 +32,7 @@ function reviewWorkspace() {
     path.join(gitDir, "chapter-review", "chapters.json"),
     JSON.stringify(
       {
-        version: 2,
+        version: 3,
         round: 1,
         base: "main",
         head: "feat",

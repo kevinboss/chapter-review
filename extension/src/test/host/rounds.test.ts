@@ -6,13 +6,14 @@ import { writeFileSync } from "node:fs";
 import * as path from "node:path";
 import * as vscode from "vscode";
 import { DiffViewer } from "../../diffViewer";
+import { ExplainerThreads } from "../../explainers";
 import { computeDigests } from "../../fingerprint";
 import { GIT_SCHEME, PatchedContentProvider } from "../../gitContent";
 import { ReviewProgress } from "../../progress";
 import { ChapterTreeProvider, FileNode, Node, RoundView } from "../../tree";
 import type { Manifest } from "../../model";
 import { at } from "../../util";
-import { withFixture, Fixture } from "../fixture";
+import { chapterAt, withFixture, Fixture } from "../fixture";
 
 interface TwoRounds {
   provider: ChapterTreeProvider;
@@ -52,6 +53,9 @@ const labelOf = (item: vscode.TreeItem): string =>
 
 const labels = (p: ChapterTreeProvider, nodes: Node[]): string[] => nodes.map((n) => labelOf(p.getTreeItem(n)));
 
+const explainers = new ExplainerThreads(true);
+suiteTeardown(() => { explainers.dispose(); });
+
 suite("review rounds", () => {
   teardown(() => vscode.commands.executeCommand("workbench.action.closeAllEditors"));
 
@@ -80,6 +84,16 @@ suite("review rounds", () => {
       assert.ok(labels(provider, provider.getChildren(r1ch1)).includes("1.1 · stays in round 1"));
     }));
 
+  test("a chapter names what it builds on, an earlier round's chapter included", () =>
+    withFixture(async (fx) => {
+      const { provider, round2 } = await twoRounds(fx);
+      chapterAt(round2.manifest, 0).buildsOn = ["ch-1"];
+      const r2 = at(provider.getChildren(), 0);
+      const { tooltip } = provider.getTreeItem(at(provider.getChildren(r2), 0));
+      assert.ok(tooltip instanceof vscode.MarkdownString);
+      assert.match(tooltip.value, /Builds on 1 · edit a top/);
+    }));
+
   test("a tick in one round leaves the same file in another round unticked", () =>
     withFixture(async (fx) => {
       const { provider, round2 } = await twoRounds(fx);
@@ -106,7 +120,7 @@ suite("review rounds", () => {
       assert.ok(file);
       assert.equal(provider.getTreeItem(file).contextValue, "laterRoundFile");
 
-      const viewer = new DiffViewer(vscode.Uri.file(fx.dir), new PatchedContentProvider(), (n) => provider.roundView(n)?.manifest);
+      const viewer = new DiffViewer(vscode.Uri.file(fx.dir), new PatchedContentProvider(), explainers, (n) => provider.roundView(n)?.manifest);
       await viewer.openDiff(file);
       const tab = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
       assert.ok(tab instanceof vscode.TabInputTextDiff);

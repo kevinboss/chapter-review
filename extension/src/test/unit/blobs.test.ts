@@ -120,7 +120,7 @@ function largeRepo(n: number): { dir: string; manifest: Manifest } {
   const headSha = git("rev-parse", "HEAD").trim();
 
   const manifest: Manifest = {
-    version: 2,
+    version: 3,
     round: 1,
     base: "main",
     head: "feat",

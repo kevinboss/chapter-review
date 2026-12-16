@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import * as vscode from "vscode";
 import { clearReviewState, confirmClear, hasReviewState, restoreParked } from "./clear";
 import { DiffViewer } from "./diffViewer";
+import { ExplainerThreads } from "./explainers";
 import { FocusStore, focusForNode, resolveFocus } from "./focus";
 import {
   GIT_SCHEME,
@@ -32,6 +33,7 @@ const MANIFEST_PATH = `${PROTOCOL_DIR}/chapters.json`;
 // whole-file read-modify-write could silently drop the other's edit.
 const PROGRESS_PATH = `${PROTOCOL_DIR}/progress.json`;
 const VIEW_MODE_KEY = "chapterReview.viewMode";
+const EXPLAINERS_KEY = "chapterReview.explainers";
 // Gates the destructive Clear Review entry in the view's menu.
 const HAS_MANIFEST_KEY = "chapterReview.hasManifest";
 // Holds back the "No chapter manifest found" welcome until the first load has
@@ -102,7 +104,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   // The rounds as the host holds them: what the tree reads, plus where each
   // round's checkmarks are written. `outdated` marks a current manifest left in
   // an older format, which the view names instead of raising an error.
-  const state: { rounds: HostRound[]; outdated: boolean } = { rounds: [], outdated: false };
+  const state: { rounds: HostRound[]; outdated: boolean; restored: boolean } = {
+    rounds: [],
+    outdated: false,
+    restored: false,
+  };
   const roundOf = (n: number | undefined): HostRound | undefined =>
     state.rounds.find((r) => r.manifest.round === n);
   void vscode.commands.executeCommand("setContext", VIEW_MODE_KEY, viewMode);
@@ -116,7 +122,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     manageCheckboxStateManually: true,
   });
 
-  const diffViewer = new DiffViewer(folderUri, patchedDocs, (n) => provider.roundView(n)?.manifest);
+  const explainers = new ExplainerThreads(context.workspaceState.get<boolean>(EXPLAINERS_KEY, true));
+  const diffViewer = new DiffViewer(
+    folderUri,
+    patchedDocs,
+    explainers,
+    (n) => provider.roundView(n)?.manifest
+  );
 
   function updateSummary(): void {
     const m = provider.manifest;
@@ -175,6 +187,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     }
     state.rounds = rounds;
     provider.rounds = rounds;
+    if (!state.restored && rounds.length > 0) {
+      state.restored = true;
+      await diffViewer.restore(rounds.map((r) => r.manifest));
+    }
     await refreshStaleness();
 
     const slow = setTimeout(() => {
@@ -386,6 +402,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       );
       return;
     }
+    explainers.clear();
     await releasePins(folderUri.fsPath);
     if (restores && parkName !== undefined) {
       try {
@@ -404,6 +421,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
   context.subscriptions.push(
     view,
+    explainers,
+    vscode.commands.registerCommand("chapterReview.toggleExplainers", () =>
+      context.workspaceState.update(EXPLAINERS_KEY, explainers.toggle())
+    ),
     vscode.workspace.registerTextDocumentContentProvider(
       GIT_SCHEME,
       new GitContentProvider(folderUri.fsPath)

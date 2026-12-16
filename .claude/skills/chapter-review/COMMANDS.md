@@ -55,6 +55,8 @@ On that second path, a `mergeBase` or `headSha` naming a commit this repo has ne
 Both SHAs may be stale (they get re-pinned) but must be commits this repo has; only `generatedAt` accepts a placeholder.
 A repo with no resolvable `HEAD` (empty, unborn branch, or `HEAD` pointing at a deleted ref) is refused outright.
 
+It refuses a chapter whose `buildsOn` names a chapter after it, and an explainer on a line its chapter's part of the diff does not show.
+
 **What it preserves and re-pins.** It re-pins `headSha`, `mergeBase` and `generatedAt` to the working tree it observes, so a regenerated manifest matches live git and the extension stops flagging the review as out of date.
 It also settles `round`, `fromSha` and `replayConflicts` the way `base-check` reported them, so a draft needs none of the three: when the head has not moved since the last write, the draft re-partitions the current round, and when it has, the draft is the next round, which must partition `fromSha..HEAD`.
 To keep the current round at a moved head instead, run [`repin`](#repin).
@@ -92,7 +94,9 @@ In round 1 `fromSha` becomes the merge base.
 In a later round it becomes the round's own `fromSha` replayed onto the new merge base, so the round still holds only its own changes.
 The partition stays as it was.
 Only line numbers change.
-Each claimed range moves to where its lines went, and findings and checkmarks move with them, as on any re-partition.
+Each claimed range moves to where its lines went, and explainers move with them.
+Findings and checkmarks carry over as on any re-partition.
+An explainer whose own line changed is dropped instead, and the report lists it as `<path>:<line>` with the line it had, followed by `(old side)` for a removed line.
 Earlier rounds under `rounds/<n>/` stay as they are.
 It validates like `write`, but it installs even when the partition no longer covers the diff and lists the gaps in the report.
 The next `write` of the round requires full coverage again.
@@ -119,7 +123,7 @@ Omit both `--line` and `--hunk` and the finding anchors to the whole file.
 This second job works on a file claimed whole too: the partition enumerates no ranges there, but the file still has `@@` hunks, and one of them can anchor a finding about that whole range.
 Two findings about different lines of one file need no `--hunk` to tell them apart: their lines already do.
 `issue list` prints the line and the range each finding carries, so you can see which you got; a finding with no range shows none. A finding anchored in an earlier round says `round <n>` next to its chapter; one without it is in the current round.
-A finding defaults to `confidence: suspected`; see SKILL.md step 7.
+A finding defaults to `confidence: suspected`; see SKILL.md step 8.
 `--path` must name a path the manifest holds, in a chapter or in `unassigned`, unless it comes with `--line` (see [Findings outside the diff](#findings-outside-the-diff)); a path in neither place is refused, because without a line it anchors to nothing the reviewer can open.
 Findings anchor to **chapters only**: `--chapter` takes `ch-<number>`, never `unassigned`.
 It must also name a chapter whose `files` hold `--path`, and any one of them will do for a split path.

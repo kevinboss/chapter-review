@@ -64,7 +64,7 @@ export function makeFixture(): Fixture {
   const headSha = git("rev-parse", "HEAD").trim();
 
   const manifest: Manifest = {
-    version: 2,
+    version: 3,
     base: "main",
     head: "feat",
     mergeBase,

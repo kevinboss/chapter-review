@@ -30,7 +30,7 @@ const finding = (n: number): Issue => ({
 });
 
 const base: Manifest = {
-  version: 2,
+  version: 3,
   round: 1,
   base: "main",
   head: "feat",

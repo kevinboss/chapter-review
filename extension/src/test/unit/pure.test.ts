@@ -3,10 +3,11 @@
 import { describe, it } from "node:test";
 import * as assert from "node:assert/strict";
 import { changeLineIn } from "../../changeLine";
-import { applyHunks, scopedLine } from "../../diffScope";
+import { applyHunks, scopedLine, scopedOldLine } from "../../diffScope";
 import { buildFolderTree } from "../../tree/folderTree";
 import type { FileNode, FolderNode, Node } from "../../tree/nodes";
-import type { Hunk } from "../../model";
+import { earlierHunks } from "../../model";
+import type { Hunk, Manifest } from "../../model";
 import { at } from "../../util";
 
 const file = (path: string): FileNode => ({
@@ -61,6 +62,66 @@ describe("applyHunks", () => {
   it("no hunks yields the merge-base content untouched", () => {
     assert.equal(applyHunks(oldText, newText, []).text, oldText);
   });
+
+  it("builds a new file up from the parts each chapter claims", () => {
+    const whole = "class A {\n  load() {}\n  save() {}\n}\n";
+    const shell: Hunk[] = [
+      { oldStart: 0, oldLines: 0, newStart: 4, newLines: 1 },
+      { oldStart: 0, oldLines: 0, newStart: 1, newLines: 2 },
+    ];
+    const save: Hunk = { oldStart: 0, oldLines: 0, newStart: 3, newLines: 1 };
+    assert.equal(applyHunks("", whole, shell).text, "class A {\n  load() {}\n}\n");
+    const { text, changeLines } = applyHunks("", whole, [...shell, save]);
+    assert.equal(text, whole);
+    assert.equal(changeLines.get(save), 3);
+  });
+
+  it("takes a deleted file apart in the parts each chapter claims", () => {
+    const tail: Hunk = { oldStart: 3, oldLines: 3, newStart: 0, newLines: 0 };
+    const head: Hunk = { oldStart: 1, oldLines: 2, newStart: 0, newLines: 0 };
+    assert.equal(applyHunks(oldText, "", [tail]).text, "a\nb\n");
+    assert.equal(applyHunks(oldText, "", [tail, head]).text, "");
+  });
+
+  it("puts an insertion before the replacement of the line that follows it", () => {
+    const replaced: Hunk = { oldStart: 2, oldLines: 1, newStart: 3, newLines: 1 };
+    const inserted: Hunk = { oldStart: 1, oldLines: 0, newStart: 2, newLines: 1 };
+    assert.equal(applyHunks("a\nb\nc\n", "a\nX\nB\nc\n", [replaced, inserted]).text, "a\nX\nB\nc\n");
+  });
+});
+
+describe("earlierHunks", () => {
+  const h = (newStart: number): Hunk => ({ oldStart: 0, oldLines: 0, newStart, newLines: 1 });
+  const claim = (path: string, newStart: number): { path: string; status: "added"; hunks: Hunk[] } => ({
+    path,
+    status: "added",
+    hunks: [h(newStart)],
+  });
+  const manifest: Manifest = {
+    version: 3,
+    round: 1,
+    base: "main",
+    head: "feat",
+    mergeBase: "a",
+    fromSha: "a",
+    headSha: "b",
+    generatedAt: "2026-12-16T10:00:00Z",
+    chapters: [
+      { id: "ch-3", title: "first", files: [claim("a.ts", 1), claim("b.ts", 9)] },
+      { id: "ch-1", title: "second", files: [claim("a.ts", 2)] },
+      { id: "ch-2", title: "third", files: [claim("a.ts", 3)] },
+    ],
+    unassigned: [{ ...claim("a.ts", 4), reason: "generated" }],
+  };
+
+  it("follows the order of the chapters, not their ids", () => {
+    assert.deepEqual(earlierHunks(manifest, "ch-3", "a.ts"), []);
+    assert.deepEqual(earlierHunks(manifest, "ch-2", "a.ts"), [h(1), h(2)]);
+  });
+
+  it("puts every chapter before unassigned", () => {
+    assert.deepEqual(earlierHunks(manifest, "unassigned", "a.ts"), [h(1), h(2), h(3)]);
+  });
 });
 
 describe("scopedLine", () => {
@@ -94,6 +155,29 @@ describe("scopedLine", () => {
   it("places a line of an applied hunk and an untouched line", () => {
     assert.equal(scopedLine(3, [top, added], all), 3);
     assert.equal(scopedLine(9, [top, added], all), 10);
+  });
+
+  it("places a line of a new file's part after the parts above it only", () => {
+    const part = (newStart: number, newLines: number): Hunk => ({ oldStart: 0, oldLines: 0, newStart, newLines });
+    const [open, load, save, close] = [part(1, 1), part(2, 3), part(5, 2), part(7, 1)];
+    const parts = [open, load, save, close];
+    assert.equal(scopedLine(6, [open, close, save], parts), 3);
+    assert.equal(scopedLine(7, [open, close, save], parts), 4);
+    assert.equal(scopedLine(3, [open, close, save], parts), undefined);
+  });
+});
+
+describe("scopedOldLine", () => {
+  const grows: Hunk = { oldStart: 2, oldLines: 1, newStart: 2, newLines: 3 };
+
+  it("moves a line by what earlier chapters changed above it", () => {
+    assert.equal(scopedOldLine(1, [grows]), 1);
+    assert.equal(scopedOldLine(5, [grows]), 7);
+    assert.equal(scopedOldLine(5, []), 5);
+  });
+
+  it("is undefined for a line an earlier chapter already replaced", () => {
+    assert.equal(scopedOldLine(2, [grows]), undefined);
   });
 });
 

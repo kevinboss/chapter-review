@@ -18,7 +18,7 @@ import type { FileEntry, FileStatus, Hunk, Manifest, ValidationResult } from "./
 
 type Push = (msg: string) => void;
 
-export const MANIFEST_VERSION = 2;
+export const MANIFEST_VERSION = 3;
 const STATUS = new Set(["added", "modified", "deleted", "renamed"]);
 const SEVERITY = new Set(["critical", "high", "low"]);
 const ISSUE_STATUS = new Set(["open", "resolved"]);
@@ -90,6 +90,42 @@ function checkHunks(hunks: unknown, label: string, push: Push): void {
   });
 }
 
+function checkExplainers(explainers: unknown, label: string, push: Push): void {
+  if (explainers === undefined) return;
+  if (!isArray(explainers) || explainers.length < 1) {
+    push(`${label}.explainers, when present, must be a non-empty array`);
+    return;
+  }
+  explainers.forEach((e, i) => {
+    const at = `${label}.explainers[${i}]`;
+    if (!isObject(e)) {
+      push(`${at} must be an object`);
+      return;
+    }
+    if (typeof e.line !== "number" || !Number.isInteger(e.line) || e.line < 1) {
+      push(`${at}.line must be an integer from 1`);
+    }
+    if (e.side !== undefined && e.side !== "old") {
+      push(`${at}.side, when present, must be "old"`);
+    }
+    if (typeof e.text !== "string" || e.text.trim().length < 1) {
+      push(`${at}.text must be a non-empty string`);
+    }
+    noExtraKeys(e, ["line", "side", "text"], at, push);
+  });
+}
+
+function checkBuildsOn(buildsOn: unknown, label: string, push: Push): void {
+  if (buildsOn === undefined) return;
+  if (
+    !isArray(buildsOn) ||
+    buildsOn.length < 1 ||
+    !buildsOn.every((id) => typeof id === "string" && CHAPTER_ID.test(id))
+  ) {
+    push(`${label}.buildsOn, when present, must be a non-empty array of chapter ids`);
+  }
+}
+
 function checkPath(value: unknown, label: string, push: Push): void {
   if (typeof value !== "string" || value.length < 1 || !PATH.test(value)) {
     push(`${label} must be a repo-relative path with no leading slash`);
@@ -126,7 +162,8 @@ function checkFile(
     if (file.note !== undefined && typeof file.note !== "string") {
       push(`${label}.note must be a string`);
     }
-    noExtraKeys(file, ["path", "oldPath", "status", "hunks", "note"], label, push);
+    checkExplainers(file.explainers, label, push);
+    noExtraKeys(file, ["path", "oldPath", "status", "hunks", "note", "explainers"], label, push);
   }
 }
 
@@ -144,6 +181,7 @@ function checkChapter(ch: unknown, label: string, push: Push): void {
   if (ch.description !== undefined && typeof ch.description !== "string") {
     push(`${label}.description must be a string`);
   }
+  checkBuildsOn(ch.buildsOn, label, push);
   const { files } = ch;
   if (!isArray(files) || files.length < 1) {
     push(`${label}.files must be a non-empty array`);
@@ -152,7 +190,7 @@ function checkChapter(ch: unknown, label: string, push: Push): void {
       checkFile(f, `${label}.files[${i}]`, push, { requireReason: false });
     });
   }
-  noExtraKeys(ch, ["id", "title", "description", "files"], label, push);
+  noExtraKeys(ch, ["id", "title", "description", "buildsOn", "files"], label, push);
 }
 
 function checkIssue(issue: unknown, label: string, push: Push): void {
@@ -396,6 +434,23 @@ export function validateManifest(manifest: unknown): ValidationResult {
   for (const ch of m.chapters) {
     if (ids.has(ch.id)) errors.push(`duplicate chapter id "${ch.id}"`);
     ids.add(ch.id);
+  }
+
+  const read = new Set<string>();
+  for (const ch of m.chapters) {
+    for (const id of ch.buildsOn ?? []) {
+      if (read.has(id)) continue;
+      if (id === ch.id) {
+        errors.push(`${ch.id} builds on itself`);
+      } else if (ids.has(id)) {
+        errors.push(`${ch.id} builds on ${id}, which comes after it; move ${id} before ${ch.id}`);
+      } else if (m.round === 1) {
+        errors.push(`${ch.id} builds on ${id}, which is not a chapter`);
+      }
+      // A later round holds only the chapters it touches, so a missing id there
+      // can name a chapter of an earlier round.
+    }
+    read.add(ch.id);
   }
 
   // Claims per path, across chapters and unassigned.

@@ -393,8 +393,21 @@ export class ChapterTreeProvider implements vscode.TreeDataProvider<Node> {
     item.checkboxState = this.checkbox({ kind: "chapter", round, chapter });
     // The full id leads the tooltip: the row shows the bare number, and this is
     // where the spelling the CLI takes (`--chapter ch-2`) is available.
-    item.tooltip = chapterTooltip(chapter.id, chapter.description);
+    item.tooltip = chapterTooltip(
+      chapter.id,
+      chapter.description,
+      chapter.buildsOn?.map((id) => this.chapterLabel(round, id))
+    );
     return item;
+  }
+
+  /** A chapter as its row names it. */
+  private chapterLabel(round: number, id: string): string {
+    const title = this.rounds
+      .filter((r) => r.manifest.round <= round)
+      .flatMap((r) => r.manifest.chapters)
+      .findLast((c) => c.id === id)?.title;
+    return [chapterNumber(id), title].filter(Boolean).join(" · ");
   }
 
   private unassignedRootItem(round: number): vscode.TreeItem {

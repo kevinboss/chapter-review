@@ -1,9 +1,21 @@
 import * as path from "node:path";
 import * as vscode from "vscode";
 import { changeLineFor } from "./changeLine";
-import { applyHunks, scopedLine } from "./diffScope";
+import { applyHunks, scopedLine, scopedOldLine } from "./diffScope";
+import { ExplainerThreads, PlacedExplainer } from "./explainers";
 import { gitShow, gitUri, patchedUri, PatchedContentProvider } from "./gitContent";
-import { FileEntry, fileHunks, Hunk, Issue, isOutsideDiff, Manifest, UnassignedEntry } from "./model";
+import {
+  chapterNumber,
+  earlierHunks,
+  Explainer,
+  FileEntry,
+  fileHunks,
+  Hunk,
+  Issue,
+  isOutsideDiff,
+  Manifest,
+  UnassignedEntry,
+} from "./model";
 import { FileNode, HunkNode, IssueNode } from "./tree";
 
 type Entry = FileEntry | UnassignedEntry;
@@ -17,6 +29,7 @@ export class DiffViewer {
   constructor(
     private readonly folderUri: vscode.Uri,
     private readonly patchedDocs: PatchedContentProvider,
+    private readonly explainers: ExplainerThreads,
     private readonly roundManifest: (round: number) => Manifest | undefined
   ) {}
 
@@ -71,12 +84,7 @@ export class DiffViewer {
     }
   }
 
-  /**
-   * Diff of an entry: the round's start on the left, the head file (or a
-   * chapter-scoped patch) on the right, with the cursor on `focusLine` (a line of
-   * the head file) when the right side holds it, and on the focused hunk's change
-   * otherwise.
-   */
+  /** `focusLine` is a line of the head file. */
   private async openEntry(
     m: Manifest,
     ownerId: string,
@@ -84,56 +92,108 @@ export class DiffViewer {
     focusHunk?: Hunk,
     focusLine?: number
   ): Promise<void> {
-    const headRef = m.headSha;
-    const oldName = entry.oldPath ?? entry.path;
     const title = `${path.posix.basename(entry.path)} (${ownerTitle(m, ownerId)})`;
-
-    const left =
-      entry.status === "added" ? gitUri("", entry.path) : gitUri(m.fromSha, oldName);
-    const { right, line } = await (async (): Promise<{
-      right: vscode.Uri;
-      line: number | undefined;
-    }> => {
-      if (entry.hunks && entry.status !== "added" && entry.status !== "deleted") {
-        // Chapter-scoped view: right side is the round's starting content with
-        // only this entry's hunks applied, so the diff shows nothing but this chapter.
-        const [oldText, newText] = await Promise.all([
-          gitShow(this.folderUri.fsPath, m.fromSha, oldName),
-          gitShow(this.folderUri.fsPath, headRef, entry.path),
-        ]);
-        const patch = applyHunks(oldText, newText, entry.hunks);
-        const scoped = patchedUri(`${String(m.round)}-${ownerId}`, entry.path);
-        this.patchedDocs.set(scoped, patch.text);
-
+    const { left, right, scoped } = await this.prepare(m, ownerId, entry);
+    const at = await (async (): Promise<number | undefined> => {
+      if (scoped && entry.hunks) {
         // A hunk from outside this entry misses the map. No line at all then:
         // defaulting to 1 read as if the finding were at the top of the file.
         const focus = focusHunk ?? entry.hunks[0];
-        const at =
+        return (
           (focusLine === undefined
             ? undefined
-            : scopedLine(focusLine, entry.hunks, fileHunks(m, entry.path))) ??
-          (focus === undefined ? undefined : patch.changeLines.get(focus));
-        return { right: scoped, line: at === undefined ? undefined : Math.max(0, at - 1) };
+            : scopedLine(focusLine, scoped.applied, scoped.all)) ??
+          (focus === undefined ? undefined : scoped.changeLines.get(focus))
+        );
       }
-      // No scoped diff (whole-file claim, or an added/deleted file), so the right
-      // side is the real head file and the focus hunk resolves against it.
-      const right =
-        entry.status === "deleted" ? gitUri("", entry.path) : gitUri(headRef, entry.path);
       if (entry.status === "deleted") {
-        return { right, line: undefined };
+        return undefined;
       }
-      if (focusLine !== undefined) {
-        return { right, line: Math.max(0, focusLine - 1) };
-      }
-      if (!focusHunk) {
-        return { right, line: undefined };
-      }
-      const at = await changeLineFor(this.folderUri.fsPath, m, entry, focusHunk);
-      return { right, line: Math.max(0, at - 1) };
+      return (
+        focusLine ??
+        (focusHunk && (await changeLineFor(this.folderUri.fsPath, m, entry, focusHunk)))
+      );
     })();
+    const line = at === undefined ? undefined : Math.max(0, at - 1);
     const options: vscode.TextDocumentShowOptions =
       line === undefined ? {} : { selection: new vscode.Range(line, 0, line, 0) };
     await vscode.commands.executeCommand("vscode.diff", left, right, title, options);
+  }
+
+  /**
+   * Fills diffs left open across an extension restart, such as after an update.
+   * VS Code keeps the tabs but drops the explainers.
+   */
+  async restore(manifests: Manifest[]): Promise<void> {
+    const open = new Set(
+      vscode.window.tabGroups.all
+        .flatMap((g) => g.tabs)
+        .flatMap(({ input }) =>
+          input instanceof vscode.TabInputTextDiff ? [pairKey(input.original, input.modified)] : []
+        )
+    );
+    for (const m of manifests) {
+      const owners: [string, Entry[]][] = [
+        ...m.chapters.map((ch): [string, Entry[]] => [ch.id, ch.files]),
+        ["unassigned", m.unassigned],
+      ];
+      for (const [ownerId, entries] of owners) {
+        for (const entry of entries) {
+          const { left, right } = sidesOf(m, ownerId, entry);
+          if (open.has(pairKey(left, right))) {
+            await this.prepare(m, ownerId, entry);
+          }
+        }
+      }
+    }
+  }
+
+  private async prepare(m: Manifest, ownerId: string, entry: Entry): Promise<PreparedDiff> {
+    const { left, right } = sidesOf(m, ownerId, entry);
+    const earlier = earlierHunks(m, ownerId, entry.path);
+    const scoped = entry.hunks && {
+      applied: [...earlier, ...entry.hunks],
+      all: fileHunks(m, entry.path),
+    };
+    const changeLines = scoped && (await this.fillScoped(m, entry, left, right, earlier, scoped.applied));
+
+    const lineOf = (e: Explainer): number | undefined => {
+      if (!scoped) return e.line;
+      return e.side === "old"
+        ? scopedOldLine(e.line, earlier)
+        : scopedLine(e.line, scoped.applied, scoped.all);
+    };
+    const placedOn = (side: Explainer["side"]): PlacedExplainer[] =>
+      explainersOf(entry)
+        .filter((e) => e.side === side)
+        .flatMap((e) => {
+          const line = lineOf(e);
+          return line === undefined ? [] : [{ line, text: e.text }];
+        });
+    const author = `Chapter ${chapterNumber(ownerId) ?? ownerId}`;
+    this.explainers.set(left, author, placedOn("old"));
+    this.explainers.set(right, author, placedOn(undefined));
+    return { left, right, scoped: scoped && changeLines && { ...scoped, changeLines } };
+  }
+
+  private async fillScoped(
+    m: Manifest,
+    entry: Entry,
+    left: vscode.Uri,
+    right: vscode.Uri,
+    earlier: Hunk[],
+    applied: Hunk[]
+  ): Promise<Map<Hunk, number>> {
+    const [oldText, newText] = await Promise.all([
+      gitShow(this.folderUri.fsPath, m.fromSha, entry.oldPath ?? entry.path),
+      gitShow(this.folderUri.fsPath, m.headSha, entry.path),
+    ]);
+    const { text, changeLines } = applyHunks(oldText, newText, applied);
+    this.patchedDocs.set(right, text);
+    if (earlier.length > 0) {
+      this.patchedDocs.set(left, applyHunks(oldText, newText, earlier).text);
+    }
+    return changeLines;
   }
 
   /**
@@ -175,6 +235,41 @@ export class DiffViewer {
       void vscode.window.showWarningMessage(`Chapter Review: could not open ${issue.path}`);
     }
   }
+}
+
+interface PreparedDiff {
+  left: vscode.Uri;
+  right: vscode.Uri;
+  /** Set for a file split across chapters. */
+  scoped?: { applied: Hunk[]; all: Hunk[]; changeLines: Map<Hunk, number> };
+}
+
+function sidesOf(m: Manifest, ownerId: string, entry: Entry): { left: vscode.Uri; right: vscode.Uri } {
+  const start =
+    entry.status === "added"
+      ? gitUri("", entry.path)
+      : gitUri(m.fromSha, entry.oldPath ?? entry.path);
+  if (entry.hunks) {
+    const scope = `${String(m.round)}-${ownerId}`;
+    return {
+      left:
+        earlierHunks(m, ownerId, entry.path).length === 0
+          ? start
+          : patchedUri(`${scope}-before`, entry.path),
+      right: patchedUri(scope, entry.path),
+    };
+  }
+  return {
+    left: start,
+    right: entry.status === "deleted" ? gitUri("", entry.path) : gitUri(m.headSha, entry.path),
+  };
+}
+
+const pairKey = (left: vscode.Uri, right: vscode.Uri): string =>
+  `${left.toString()}\n${right.toString()}`;
+
+function explainersOf(entry: Entry): Explainer[] {
+  return ("explainers" in entry ? entry.explainers : undefined) ?? [];
 }
 
 function ownerTitle(m: Manifest, ownerId: string): string {

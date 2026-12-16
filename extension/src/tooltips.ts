@@ -39,9 +39,20 @@ export function issueTooltip(issue: Issue, outside: boolean): vscode.MarkdownStr
   return tooltip([header(issue), escapeHtml(issue.note), where, cause, link]);
 }
 
-/** Chapter row: the id the CLI takes, then the chapter's own summary. */
-export function chapterTooltip(id: string, description?: string): vscode.MarkdownString {
-  return tooltip([`\`${escapeHtml(id)}\``, description && escapeHtml(description)]);
+/**
+ * Chapter row: the id the CLI takes, the chapter's own summary, then the chapters
+ * it builds on, as their rows read.
+ */
+export function chapterTooltip(
+  id: string,
+  description?: string,
+  buildsOn: string[] = []
+): vscode.MarkdownString {
+  return tooltip([
+    `\`${escapeHtml(id)}\``,
+    description && escapeHtml(description),
+    buildsOn.length > 0 && `Builds on ${buildsOn.map(escapeHtml).join(", ")}`,
+  ]);
 }
 
 /** File row: where it came from, and whatever the skill noted about it. */

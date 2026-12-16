@@ -4,7 +4,7 @@ import { moveLine, parseHunks } from "./diff.ts";
 import { priorStateForCarry } from "./manifest.ts";
 import { headOnBase, roundBase, sameChanges } from "./rounds.ts";
 import { installPartition } from "./cmd-write.ts";
-import type { FileEntry, Hunk, Manifest } from "./types.ts";
+import type { Explainer, FileEntry, Hunk, Manifest, MovedLine } from "./types.ts";
 
 function parseRepinArgs(argv: string[]): { dryRun: boolean } {
   for (const tok of argv) {
@@ -42,7 +42,8 @@ export function cmdRepin(argv: string[] = []): void {
     return;
   }
   const { fromSha } = roundBase(prior, prior.head, headSha, mergeBase, true);
-  const move = (e: FileEntry): FileEntry => moveEntry(e, prior, fromSha, headSha);
+  const dropped: string[] = [];
+  const move = (e: FileEntry): FileEntry => moveEntry(e, prior, fromSha, headSha, dropped);
   const unchanged = sameChanges(prior, headSha, mergeBase);
   const draft: Record<string, unknown> = {
     ...withoutUndefined({ ...prior, issues: undefined, issueSeq: undefined }),
@@ -55,29 +56,55 @@ export function cmdRepin(argv: string[] = []): void {
     dryRun,
     repin: { from: prior.headSha, unchanged, ...(unchanged ? {} : { since: headOnBase(prior, mergeBase) }) },
   });
+  if (dropped.length > 0) {
+    console.log("  explainers dropped, since the line each one explains changed:");
+    for (const d of dropped) console.log(`    ${d}`);
+  }
 }
 
-function lineMover(fromRef: string, toRef: string, p: string): (line: number) => number {
-  if (sameCommit(fromRef, toRef)) return (line) => line;
+function lineMover(fromRef: string, toRef: string, p: string): (line: number) => MovedLine {
+  if (sameCommit(fromRef, toRef)) return (line) => ({ line });
   const diff = gitTry("diff", "--no-color", "--unified=0", `${fromRef}:${p}`, `${toRef}:${p}`);
   const hunks = diff === undefined ? [] : parseHunks(diff.split("\n"));
-  return (line) => moveLine(line, hunks).line;
+  return (line) => moveLine(line, hunks);
 }
 
-function moveSpan(start: number, len: number, move: (line: number) => number): [number, number] {
-  if (len === 0) return [move(start), 0];
-  const first = move(start);
-  return [first, Math.max(0, move(start + len - 1) - first + 1)];
+function moveSpan(start: number, len: number, move: (line: number) => MovedLine): [number, number] {
+  // A removed line reports the line above its gap, which can belong to the range
+  // before this one, so only the lines that are left count.
+  const left = Array.from({ length: len }, (_, i) => move(start + i)).filter(
+    (m) => m.change !== "removed"
+  );
+  const first = left.at(0)?.line;
+  const last = left.at(-1)?.line;
+  if (first === undefined || last === undefined) return [move(start).line, 0];
+  return [first, Math.max(0, last - first + 1)];
 }
 
-function moveEntry(e: FileEntry, prior: Manifest, fromSha: string, headSha: string): FileEntry {
-  if (e.hunks === undefined) return e;
+function moveEntry(
+  e: FileEntry,
+  prior: Manifest,
+  fromSha: string,
+  headSha: string,
+  dropped: string[]
+): FileEntry {
+  if (e.hunks === undefined && e.explainers === undefined) return e;
   const oldMove = lineMover(prior.fromSha, fromSha, e.oldPath ?? e.path);
   const newMove = lineMover(prior.headSha, headSha, e.path);
-  const hunks = e.hunks.map((h): Hunk => {
+  const hunks = e.hunks?.map((h): Hunk => {
     const [oldStart, oldLines] = moveSpan(h.oldStart, h.oldLines, oldMove);
     const [newStart, newLines] = moveSpan(h.newStart, h.newLines, newMove);
     return { oldStart, oldLines, newStart, newLines };
   });
-  return { ...e, hunks };
+  const explainers = e.explainers?.flatMap((x): Explainer[] => {
+    const { line, change } = (x.side === "old" ? oldMove : newMove)(x.line);
+    if (change === undefined) return [{ ...x, line }];
+    dropped.push(`${e.path}:${String(x.line)}${x.side === "old" ? " (old side)" : ""}`);
+    return [];
+  });
+  return withoutUndefined({
+    ...e,
+    hunks,
+    explainers: explainers?.length ? explainers : undefined,
+  });
 }

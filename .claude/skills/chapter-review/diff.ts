@@ -199,6 +199,33 @@ function uncoveredLines(
 }
 
 /**
+ * Explainers that would show up nowhere in their chapter's diff: a line outside
+ * the ranges the chapter claims, or an old line the diff does not remove.
+ */
+export function explainerErrors(manifest: Manifest, diffText: string): string[] {
+  const diff = new Map(parseDiff(diffText).map((f) => [f.path, f]));
+  return manifest.chapters.flatMap((ch) =>
+    ch.files.flatMap((entry) => {
+      const hunks = diff.get(entry.path)?.hunks ?? [];
+      const ranges: Hunk[] = entry.hunks ?? hunks;
+      return (entry.explainers ?? []).flatMap(({ line, side }) => {
+        const shown =
+          side === "old"
+            ? ranges.some((h) => within(line, h.oldStart, h.oldLines)) &&
+              hunks.some((h) => h.changedOld.includes(line))
+            : ranges.some((h) => within(line, h.newStart, h.newLines));
+        if (shown) return [];
+        return [
+          side === "old"
+            ? `${entry.path} old line ${line} has an explainer in ${ch.id}, which does not remove that line`
+            : `${entry.path} line ${line} has an explainer in ${ch.id}, whose part of the diff does not hold that line`,
+        ];
+      });
+    })
+  );
+}
+
+/**
  * Where the partition and the real diff disagree: hunks nobody claimed, claimed
  * ranges the diff does not have, and claimed paths absent from it entirely.
  *

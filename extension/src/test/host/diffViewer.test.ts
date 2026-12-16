@@ -3,11 +3,15 @@
 
 import * as assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { writeFileSync } from "node:fs";
+import * as path from "node:path";
 import * as vscode from "vscode";
 import { DiffViewer, focusHunkFor } from "../../diffViewer";
-import { GIT_SCHEME, gitUri, PATCHED_SCHEME, PatchedContentProvider } from "../../gitContent";
-import { fileAt, withFixture, Fixture } from "../fixture";
+import { ExplainerThreads } from "../../explainers";
+import { GIT_SCHEME, gitUri, PATCHED_SCHEME, PatchedContentProvider, patchedUri } from "../../gitContent";
+import { chapterAt, fileAt, withFixture, Fixture } from "../fixture";
 import type { FileEntry, Hunk, Issue, Manifest } from "../../model";
+import { at } from "../../util";
 
 interface OpenTab {
   left?: vscode.Uri;
@@ -31,8 +35,11 @@ async function closeEverything(): Promise<void> {
   await vscode.commands.executeCommand("workbench.action.closeAllEditors");
 }
 
+const explainers = new ExplainerThreads(true);
+suiteTeardown(() => { explainers.dispose(); });
+
 function viewerFor(fx: Fixture, manifest: Manifest): DiffViewer {
-  return new DiffViewer(vscode.Uri.file(fx.dir), new PatchedContentProvider(), () => manifest);
+  return new DiffViewer(vscode.Uri.file(fx.dir), new PatchedContentProvider(), explainers, () => manifest);
 }
 
 suite("diff viewer", () => {
@@ -48,6 +55,119 @@ suite("diff viewer", () => {
       // Only this chapter's hunks are applied, so the right side is synthesised
       // rather than the real head file.
       assert.equal(right?.scheme, PATCHED_SCHEME);
+    }));
+
+  test("a later chapter starts from what the earlier ones left", () =>
+    withFixture(async (fx) => {
+      const docs = new PatchedContentProvider();
+      const viewer = new DiffViewer(vscode.Uri.file(fx.dir), docs, explainers, () => fx.manifest);
+      const entry = fileAt(fx.manifest, 1, 0);
+      await viewer.openDiff({ kind: "file", round: 1, ownerId: "ch-2", entry });
+
+      const { left, right } = activeTab();
+      assert.ok(left && right);
+      assert.equal(docs.provideTextDocumentContent(left), "l1\nL2\nl3\nl4\nl5\nl6\n");
+      assert.equal(docs.provideTextDocumentContent(right), "l1\nL2\nl3\nl4\nL5\nl6\n");
+    }));
+
+  test("a new file split across chapters grows chapter by chapter", () =>
+    withFixture(async (fx) => {
+      writeFileSync(path.join(fx.dir, "new.txt"), "open\nload\nsave\nclose\n");
+      fx.git("add", "-A");
+      fx.git("commit", "-qm", "new file");
+      const part = (newStart: number, newLines: number): Hunk => ({ oldStart: 0, oldLines: 0, newStart, newLines });
+      const shell: FileEntry = { path: "new.txt", status: "added", hunks: [part(1, 2), part(4, 1)] };
+      const save: FileEntry = { path: "new.txt", status: "added", hunks: [part(3, 1)] };
+      const manifest: Manifest = {
+        ...fx.manifest,
+        headSha: fx.git("rev-parse", "HEAD").trim(),
+        chapters: [
+          { id: "ch-1", title: "loads", files: [shell] },
+          { id: "ch-2", title: "saves", files: [save] },
+        ],
+      };
+      const docs = new PatchedContentProvider();
+      const viewer = new DiffViewer(vscode.Uri.file(fx.dir), docs, explainers, () => manifest);
+
+      await viewer.openDiff({ kind: "file", round: 1, ownerId: "ch-1", entry: shell });
+      const first = activeTab();
+      assert.match(first.left?.query ?? "", /"ref":""/, "nothing came before it");
+      assert.ok(first.right);
+      assert.equal(docs.provideTextDocumentContent(first.right), "open\nload\nclose\n");
+
+      await viewer.openDiff({ kind: "file", round: 1, ownerId: "ch-2", entry: save });
+      const second = activeTab();
+      assert.ok(second.left && second.right);
+      assert.equal(docs.provideTextDocumentContent(second.left), "open\nload\nclose\n");
+      assert.equal(docs.provideTextDocumentContent(second.right), "open\nload\nsave\nclose\n");
+    }));
+
+  test("explainers sit under their line on the side they belong to", () =>
+    withFixture(async (fx) => {
+      const top: FileEntry = {
+        ...fileAt(fx.manifest, 0, 0),
+        hunks: [{ oldStart: 2, oldLines: 1, newStart: 2, newLines: 0 }],
+      };
+      const bottom: FileEntry = {
+        ...fileAt(fx.manifest, 1, 0),
+        explainers: [
+          { line: 5, text: "why `L5`" },
+          { line: 5, side: "old", text: "what l5 did" },
+        ],
+      };
+      const manifest: Manifest = {
+        ...fx.manifest,
+        chapters: [
+          { id: "ch-1", title: "drops line 2", files: [top] },
+          { id: "ch-2", title: "edits line 5", files: [bottom] },
+        ],
+      };
+      await viewerFor(fx, manifest).openDiff({ kind: "file", round: 1, ownerId: "ch-2", entry: bottom });
+
+      const { left, right } = activeTab();
+      assert.ok(left && right);
+      const shown = (uri: vscode.Uri): unknown[] =>
+        explainers.threadsOf(uri).map((t) => {
+          const { body, author } = at(t.comments, 0);
+          return [t.range?.start.line, body instanceof vscode.MarkdownString ? body.value : body, author.name, t.canReply];
+        });
+      // Chapter 1 took a line out above, so both land one line higher: index 3.
+      assert.deepEqual(shown(left), [[3, "what l5 did", "Chapter 2", false]]);
+      assert.deepEqual(shown(right), [[3, "why `L5`", "Chapter 2", false]]);
+
+      assert.equal(explainers.toggle(), false);
+      assert.deepEqual(shown(right), []);
+      assert.equal(explainers.toggle(), true);
+      assert.equal(shown(right).length, 1);
+    }));
+
+  test("a diff left open over an extension restart gets its text and explainers back", () =>
+    withFixture(async (fx) => {
+      const bottom: FileEntry = {
+        ...fileAt(fx.manifest, 1, 0),
+        explainers: [{ line: 5, text: "why `L5`" }],
+      };
+      const manifest: Manifest = {
+        ...fx.manifest,
+        chapters: [chapterAt(fx.manifest, 0), { ...chapterAt(fx.manifest, 1), files: [bottom] }],
+      };
+      await viewerFor(fx, manifest).openDiff({ kind: "file", round: 1, ownerId: "ch-2", entry: bottom });
+      const { left, right } = activeTab();
+      assert.ok(left && right);
+
+      const docs = new PatchedContentProvider();
+      const fresh = new ExplainerThreads(true);
+      try {
+        await new DiffViewer(vscode.Uri.file(fx.dir), docs, fresh, () => manifest).restore([manifest]);
+        assert.equal(docs.provideTextDocumentContent(left), "l1\nL2\nl3\nl4\nl5\nl6\n");
+        assert.equal(docs.provideTextDocumentContent(right), "l1\nL2\nl3\nl4\nL5\nl6\n");
+        assert.deepEqual(fresh.threadsOf(right).map((t) => t.range?.start.line), [4]);
+
+        const untouched = patchedUri("1-ch-1", "a.txt");
+        assert.equal(docs.provideTextDocumentContent(untouched), "", "only open tabs are filled");
+      } finally {
+        fresh.dispose();
+      }
     }));
 
   test("a whole-file claim opens the real head file, not a patch", () =>
@@ -191,7 +311,7 @@ suite("diff viewer", () => {
       execFileSync("git", a, { cwd: ws.uri.fsPath, encoding: "utf8" }).trim();
     const mergeBase = git("merge-base", "main", "HEAD");
     const manifest: Manifest = {
-      version: 2,
+      version: 3,
       base: "main",
       head: "feat",
       mergeBase,
@@ -203,7 +323,7 @@ suite("diff viewer", () => {
       unassigned: [],
     };
     // The range opens on L2, its first change; the finding is about L5.
-    await new DiffViewer(ws.uri, new PatchedContentProvider(), () => manifest).openIssue({
+    await new DiffViewer(ws.uri, new PatchedContentProvider(), explainers, () => manifest).openIssue({
       kind: "issue",
       issue: {
         id: "iss-1.1",
@@ -227,7 +347,7 @@ suite("diff viewer", () => {
     assert.ok(ws, "the host tests run against a workspace");
     const headSha = execFileSync("git", ["rev-parse", "HEAD"], { cwd: ws.uri.fsPath, encoding: "utf8" }).trim();
     const manifest: Manifest = {
-      version: 2,
+      version: 3,
       base: "main",
       head: "feat",
       mergeBase: headSha,
@@ -238,7 +358,7 @@ suite("diff viewer", () => {
       chapters: [],
       unassigned: [],
     };
-    await new DiffViewer(ws.uri, new PatchedContentProvider(), () => manifest).openIssue({
+    await new DiffViewer(ws.uri, new PatchedContentProvider(), explainers, () => manifest).openIssue({
       kind: "issue",
       issue: { id: "iss-0.1", round: 1, path: "a.txt", line: 5, severity: "low", note: "stale" },
     });

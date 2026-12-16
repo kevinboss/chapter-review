@@ -77,11 +77,11 @@ describe("manifest parsing", () => {
   });
 
   it("an unsupported version is refused", () => {
-    assert.throws(() => parseManifest('{"version":3}'), /unsupported chapters.json version/);
+    assert.throws(() => parseManifest('{"version":4}'), /unsupported chapters.json version/);
   });
 
   it("an older format is refused as outdated rather than broken", () => {
-    assert.throws(() => parseManifest('{"version":1}'), OutdatedManifestError);
+    assert.throws(() => parseManifest('{"version":2}'), OutdatedManifestError);
   });
 
   it("reads a worktree review and refuses any other mode", () =>
