@@ -176,11 +176,10 @@ export class ChapterTreeProvider implements vscode.TreeDataProvider<Node> {
       case "folder":
         return node.children;
       case "file": {
-        const hunks = node.entry.hunks ?? [];
-        if (hunks.length < 2) {
-          return []; // single review unit; the file's own checkbox covers it
+        if (!listsRanges(node.entry)) {
+          return []; // the file's own checkbox covers it
         }
-        return hunks.map((hunk, index) => ({
+        return (node.entry.hunks ?? []).map((hunk, index) => ({
           kind: "hunk",
           round: node.round,
           ownerId: node.ownerId,
@@ -431,7 +430,7 @@ export class ChapterTreeProvider implements vscode.TreeDataProvider<Node> {
     const { entry } = node;
     const item = new vscode.TreeItem(
       path.posix.basename(entry.path),
-      (entry.hunks ?? []).length > 1
+      listsRanges(entry)
         ? vscode.TreeItemCollapsibleState.Collapsed
         : vscode.TreeItemCollapsibleState.None
     );
@@ -561,15 +560,25 @@ export class ChapterTreeProvider implements vscode.TreeDataProvider<Node> {
     return this.showLoading && units.done === undefined;
   }
 
+  /** Counts the rows the tree shows, so the fraction matches what the reviewer ticks. */
   private countUnits(round: number, entries: (FileEntry | UnassignedEntry)[]): UnitCount {
-    const keys = entries.flatMap(entryKeys);
+    const rows = entries.flatMap((e) => (listsRanges(e) ? entryKeys(e).map((k) => [k]) : [entryKeys(e)]));
     return {
       done: this.roundView(round)?.digests
-        ? keys.filter((k) => this.isReviewed(round, k)).length
+        ? rows.filter((keys) => keys.every((k) => this.isReviewed(round, k))).length
         : undefined,
-      total: keys.length,
+      total: rows.length,
     };
   }
+}
+
+/**
+ * Whether a file lists its ranges as rows of their own. An added or deleted
+ * file does not: everything a chapter shows of it is that chapter's, so its
+ * ranges are only where the file was cut between chapters.
+ */
+function listsRanges(entry: FileEntry | UnassignedEntry): boolean {
+  return (entry.hunks ?? []).length > 1 && entry.status !== "added" && entry.status !== "deleted";
 }
 
 /** Review units under a node; `done` is undefined while its round's digests are computed. */

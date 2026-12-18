@@ -1,4 +1,5 @@
 import * as assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
 import * as path from "node:path";
 import * as vscode from "vscode";
 import { computeDigests } from "../../fingerprint";
@@ -8,7 +9,7 @@ import { ChapterTreeProvider, Node, RoundView } from "../../tree";
 import { ReviewProgress } from "../../progress";
 import { at } from "../../util";
 import { withFixture, Fixture } from "../fixture";
-import type { Manifest } from "../../model";
+import type { Hunk, Manifest } from "../../model";
 
 suite("activation", () => {
   test("the extension activates against a real review workspace", async () => {
@@ -110,6 +111,33 @@ suite("chapter tree", () => {
       const wired = await wire(fx, split);
       const only = at(wired.provider.getChildren(at(wired.provider.getChildren(), 0)), 0);
       assert.deepEqual(kinds(wired.provider.getChildren(only)), ["hunk", "hunk"]);
+    }));
+
+  test("a new file in several ranges stays one row, counted once", () =>
+    withFixture(async (fx) => {
+      writeFileSync(path.join(fx.dir, "new.txt"), "open\nload\nsave\nclose\n");
+      fx.git("add", "-A");
+      fx.git("commit", "-qm", "new file");
+      const part = (newStart: number, newLines: number): Hunk => ({ oldStart: 0, oldLines: 0, newStart, newLines });
+      const manifest: Manifest = {
+        ...fx.manifest,
+        headSha: fx.git("rev-parse", "HEAD").trim(),
+        chapters: [
+          { id: "ch-1", title: "loads", files: [{ path: "new.txt", status: "added", hunks: [part(1, 2), part(4, 1)] }] },
+          { id: "ch-2", title: "saves", files: [{ path: "new.txt", status: "added", hunks: [part(3, 1)] }] },
+        ],
+      };
+      const { provider, progress } = await wire(fx, manifest);
+      const chapter = at(provider.getChildren(), 0);
+      const file = at(provider.getChildren(chapter), 0);
+
+      assert.deepEqual(provider.getChildren(file), [], "its ranges are only where the file was cut");
+      assert.equal(provider.getTreeItem(file).collapsibleState, vscode.TreeItemCollapsibleState.None);
+      assert.equal(provider.getTreeItem(chapter).description, "0/1");
+
+      progress.setReviewed(provider.reviewUnitsFor(file), true);
+      assert.equal(provider.getTreeItem(chapter).description, "1/1");
+      assert.equal(provider.getTreeItem(file).checkboxState, vscode.TreeItemCheckboxState.Checked);
     }));
 
   test("a file carries its status letter", () =>
