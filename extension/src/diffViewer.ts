@@ -4,6 +4,7 @@ import { changeLineFor } from "./changeLine";
 import { applyHunks, scopedLine, scopedOldLine } from "./diffScope";
 import { Box, LineBoxes } from "./boxes";
 import { gitShow, gitUri, patchedUri, PatchedContentProvider, reviewUriPath } from "./gitContent";
+import { ChangeShading } from "./shading";
 import {
   chapterNumber,
   earlierHunks,
@@ -34,6 +35,7 @@ export class DiffViewer {
     private readonly folderUri: vscode.Uri,
     private readonly patchedDocs: PatchedContentProvider,
     private readonly boxes: LineBoxes,
+    private readonly shading: ChangeShading,
     /** Every round's manifest, oldest first. The last one holds all the findings. */
     private readonly rounds: () => Manifest[]
   ) {}
@@ -62,8 +64,18 @@ export class DiffViewer {
       return;
     }
     const { entry } = node;
-    const left = gitUri(m.mergeBase, entry.oldPath ?? entry.path);
-    const right = entry.status === "deleted" ? gitUri("", entry.path) : gitUri(m.headSha, entry.path);
+    const before = { ref: m.mergeBase, path: entry.oldPath ?? entry.path };
+    const after = { ref: entry.status === "deleted" ? "" : m.headSha, path: entry.path };
+    // The round's status says nothing about the branch: a file this round
+    // modifies can still be one the branch adds.
+    const [oldText, newText] = await Promise.all(
+      [before, after].map((s) => gitShow(this.folderUri.fsPath, s.ref, s.path))
+    );
+    const [left, right] = [gitUri(before.ref, before.path), gitUri(after.ref, after.path)];
+    if (oldText === "" || newText === "") {
+      await vscode.window.showTextDocument(oldText === "" ? right : left);
+      return;
+    }
     const title = `${path.posix.basename(entry.path)} (whole branch)`;
     await vscode.commands.executeCommand("vscode.diff", left, right, title);
   }
@@ -101,12 +113,21 @@ export class DiffViewer {
     focusHunk?: Hunk,
     focusLine?: number
   ): Promise<void> {
-    const title = `${path.posix.basename(entry.path)} (${ownerTitle(m, ownerId)})`;
     const { left, right, scoped } = await this.prepare(m, ownerId, entry);
-    const at = await this.rightLine(m, entry, scoped, focusHunk ?? entry.hunks?.[0], focusLine);
+    const hunk = focusHunk ?? entry.hunks?.[0];
+    const sole = soleSide(entry);
+    const at =
+      sole === "left"
+        ? hunk && scopedOldLine(hunk.oldStart, earlierHunks(m, ownerId, entry.path))
+        : await this.rightLine(m, entry, scoped, hunk, focusLine);
     const line = at === undefined ? undefined : Math.max(0, at - 1);
     const options: vscode.TextDocumentShowOptions =
       line === undefined ? {} : { selection: new vscode.Range(line, 0, line, 0) };
+    if (sole) {
+      await vscode.window.showTextDocument(sole === "left" ? left : right, options);
+      return;
+    }
+    const title = `${path.posix.basename(entry.path)} (${ownerTitle(m, ownerId)})`;
     await vscode.commands.executeCommand("vscode.diff", left, right, title, options);
   }
 
@@ -147,6 +168,7 @@ export class DiffViewer {
       )
     );
     const files = inputs.flatMap((i) => (i instanceof vscode.TabInputText ? [i.uri] : []));
+    const plain = new Set(files.map((uri) => uri.toString()));
     for (const m of this.rounds()) {
       for (const uri of files) {
         const file = reviewUriPath(uri);
@@ -161,7 +183,11 @@ export class DiffViewer {
       for (const [ownerId, entries] of owners) {
         for (const entry of entries) {
           const { left, right } = sidesOf(m, ownerId, entry);
-          if (open.has(pairKey(left, right))) {
+          const sole = soleSide(entry);
+          const shown =
+            open.has(pairKey(left, right)) ||
+            (sole !== undefined && plain.has((sole === "left" ? left : right).toString()));
+          if (shown) {
             await this.prepare(m, ownerId, entry);
           }
         }
@@ -213,7 +239,32 @@ export class DiffViewer {
     );
     this.boxes.set(left, [...explained("old"), ...(oldSide ? found : [])]);
     this.boxes.set(right, [...explained(undefined), ...(oldSide ? [] : found)]);
+    this.shade(m, entry, left, right, earlier);
     return prepared;
+  }
+
+  /**
+   * Without a diff, a file split across chapters shows lines of other chapters
+   * too: an added file shows the earlier chapters' parts, and a deleted one shows
+   * the lines later chapters remove. Only then does this chapter's own part need marking.
+   */
+  private shade(m: Manifest, entry: Entry, left: vscode.Uri, right: vscode.Uri, earlier: Hunk[]): void {
+    const own = entry.hunks ?? [];
+    const all = fileHunks(m, entry.path);
+    const spans = (place: (h: Hunk) => number | undefined, size: (h: Hunk) => number) =>
+      own.flatMap((h) => {
+        const first = place(h);
+        return first === undefined || size(h) === 0 ? [] : [{ first, last: first + size(h) - 1 }];
+      });
+    if (entry.status === "added") {
+      const applied = [...earlier, ...own];
+      const mine = earlier.length === 0 ? [] : spans((h) => scopedLine(h.newStart, applied, all), (h) => h.newLines);
+      this.shading.set(right, "added", mine);
+    } else if (entry.status === "deleted") {
+      const later = all.length > earlier.length + own.length;
+      const mine = later ? spans((h) => scopedOldLine(h.oldStart, earlier), (h) => h.oldLines) : [];
+      this.shading.set(left, "removed", mine);
+    }
   }
 
   private issuesOf(m: Manifest): Issue[] {
@@ -317,6 +368,16 @@ function sidesOf(m: Manifest, ownerId: string, entry: Entry): { left: vscode.Uri
     left: start,
     right: entry.status === "deleted" ? gitUri("", entry.path) : gitUri(m.headSha, entry.path),
   };
+}
+
+/**
+ * The one side an entry opens on its own: the other side of an added or deleted
+ * file holds nothing but the parts of other chapters, if anything.
+ */
+function soleSide(entry: Entry): "left" | "right" | undefined {
+  if (entry.status === "added") return "right";
+  if (entry.status === "deleted") return "left";
+  return undefined;
 }
 
 const pairKey = (left: vscode.Uri, right: vscode.Uri): string =>

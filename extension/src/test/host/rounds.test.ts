@@ -10,6 +10,7 @@ import { LineBoxes } from "../../boxes";
 import { computeDigests } from "../../fingerprint";
 import { GIT_SCHEME, PatchedContentProvider } from "../../gitContent";
 import { ReviewProgress } from "../../progress";
+import { ChangeShading } from "../../shading";
 import { ChapterTreeProvider, FileNode, Node, RoundView } from "../../tree";
 import type { Manifest } from "../../model";
 import { at } from "../../util";
@@ -54,7 +55,8 @@ const labelOf = (item: vscode.TreeItem): string =>
 const labels = (p: ChapterTreeProvider, nodes: Node[]): string[] => nodes.map((n) => labelOf(p.getTreeItem(n)));
 
 const boxes = new LineBoxes(vscode.Uri.file("/ext"), { explainer: true, issue: true });
-suiteTeardown(() => { boxes.dispose(); });
+const shading = new ChangeShading();
+suiteTeardown(() => { boxes.dispose(); shading.dispose(); });
 
 suite("review rounds", () => {
   teardown(() => vscode.commands.executeCommand("workbench.action.closeAllEditors"));
@@ -120,7 +122,7 @@ suite("review rounds", () => {
       assert.ok(file);
       assert.equal(provider.getTreeItem(file).contextValue, "laterRoundFile");
 
-      const viewer = new DiffViewer(vscode.Uri.file(fx.dir), new PatchedContentProvider(), boxes, () => provider.rounds.map((r) => r.manifest));
+      const viewer = new DiffViewer(vscode.Uri.file(fx.dir), new PatchedContentProvider(), boxes, shading, () => provider.rounds.map((r) => r.manifest));
       await viewer.openDiff(file);
       const tab = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
       assert.ok(tab instanceof vscode.TabInputTextDiff);
@@ -131,6 +133,31 @@ suite("review rounds", () => {
       const whole = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
       assert.ok(whole instanceof vscode.TabInputTextDiff);
       assert.match(whole.original.query, new RegExp(`"ref":"${fx.mergeBase}"`), "the whole branch starts at the merge base");
+    }));
+
+  test("the whole branch of a file the branch adds opens on its own", () =>
+    withFixture(async (fx) => {
+      writeFileSync(path.join(fx.dir, "c.txt"), "c1\n");
+      fx.git("add", "-A");
+      fx.git("commit", "-qm", "add c");
+      const fromSha = fx.git("rev-parse", "HEAD").trim();
+      writeFileSync(path.join(fx.dir, "c.txt"), "c1 fixed\n");
+      fx.git("commit", "-qam", "fix c");
+      const headSha = fx.git("rev-parse", "HEAD").trim();
+      const entry = { path: "c.txt", status: "modified" as const };
+      const manifest: Manifest = {
+        ...fx.manifest,
+        round: 2,
+        fromSha,
+        headSha,
+        chapters: [{ id: "ch-1", title: "fix c", files: [entry] }],
+      };
+      const viewer = new DiffViewer(vscode.Uri.file(fx.dir), new PatchedContentProvider(), boxes, shading, () => [manifest]);
+      await viewer.openBranchDiff({ kind: "file", round: 2, ownerId: "ch-1", entry });
+
+      const tab = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
+      assert.ok(tab instanceof vscode.TabInputText, "the merge base has no c.txt to show beside it");
+      assert.match(tab.uri.query, new RegExp(`"ref":"${headSha}"`));
     }));
 
   test("one round needs no drawer", () =>

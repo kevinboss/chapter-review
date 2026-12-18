@@ -9,6 +9,7 @@ import * as vscode from "vscode";
 import { DiffViewer, focusHunkFor } from "../../diffViewer";
 import { LineBoxes } from "../../boxes";
 import { GIT_SCHEME, gitUri, PATCHED_SCHEME, PatchedContentProvider, patchedUri } from "../../gitContent";
+import { ChangeShading } from "../../shading";
 import { chapterAt, fileAt, withFixture, Fixture } from "../fixture";
 import type { FileEntry, Hunk, Issue, Manifest } from "../../model";
 import { at } from "../../util";
@@ -36,7 +37,8 @@ async function closeEverything(): Promise<void> {
 }
 
 const boxes = new LineBoxes(vscode.Uri.file("/ext"), { explainer: true, issue: true });
-suiteTeardown(() => { boxes.dispose(); });
+const shading = new ChangeShading();
+suiteTeardown(() => { boxes.dispose(); shading.dispose(); });
 
 const { Resolved: RESOLVED, Unresolved: UNRESOLVED } = vscode.CommentThreadState;
 const { Collapsed: COLLAPSED, Expanded: EXPANDED } = vscode.CommentThreadCollapsibleState;
@@ -60,7 +62,7 @@ const shown = (uri: vscode.Uri): unknown[] =>
   ]);
 
 function viewerFor(fx: Fixture, manifest: Manifest): DiffViewer {
-  return new DiffViewer(vscode.Uri.file(fx.dir), new PatchedContentProvider(), boxes, () => [manifest]);
+  return new DiffViewer(vscode.Uri.file(fx.dir), new PatchedContentProvider(), boxes, shading, () => [manifest]);
 }
 
 suite("diff viewer", () => {
@@ -81,7 +83,7 @@ suite("diff viewer", () => {
   test("a later chapter starts from what the earlier ones left", () =>
     withFixture(async (fx) => {
       const docs = new PatchedContentProvider();
-      const viewer = new DiffViewer(vscode.Uri.file(fx.dir), docs, boxes, () => [fx.manifest]);
+      const viewer = new DiffViewer(vscode.Uri.file(fx.dir), docs, boxes, shading, () => [fx.manifest]);
       const entry = fileAt(fx.manifest, 1, 0);
       await viewer.openDiff({ kind: "file", round: 1, ownerId: "ch-2", entry });
 
@@ -98,7 +100,12 @@ suite("diff viewer", () => {
       fx.git("commit", "-qm", "new file");
       const part = (newStart: number, newLines: number): Hunk => ({ oldStart: 0, oldLines: 0, newStart, newLines });
       const shell: FileEntry = { path: "new.txt", status: "added", hunks: [part(1, 2), part(4, 1)] };
-      const save: FileEntry = { path: "new.txt", status: "added", hunks: [part(3, 1)] };
+      const save: FileEntry = {
+        path: "new.txt",
+        status: "added",
+        hunks: [part(3, 1)],
+        explainers: [{ line: 3, text: "why save" }],
+      };
       const manifest: Manifest = {
         ...fx.manifest,
         headSha: fx.git("rev-parse", "HEAD").trim(),
@@ -108,19 +115,70 @@ suite("diff viewer", () => {
         ],
       };
       const docs = new PatchedContentProvider();
-      const viewer = new DiffViewer(vscode.Uri.file(fx.dir), docs, boxes, () => [manifest]);
+      const viewer = new DiffViewer(vscode.Uri.file(fx.dir), docs, boxes, shading, () => [manifest]);
 
       await viewer.openDiff({ kind: "file", round: 1, ownerId: "ch-1", entry: shell });
       const first = activeTab();
-      assert.match(first.left?.query ?? "", /"ref":""/, "nothing came before it");
-      assert.ok(first.right);
-      assert.equal(docs.provideTextDocumentContent(first.right), "open\nload\nclose\n");
+      assert.ok(first.single, "nothing came before it, so there is no left side to show");
+      assert.equal(docs.provideTextDocumentContent(first.single), "open\nload\nclose\n");
+      assert.equal(shading.linesOf(first.single), undefined, "every line is this chapter's");
 
       await viewer.openDiff({ kind: "file", round: 1, ownerId: "ch-2", entry: save });
       const second = activeTab();
-      assert.ok(second.left && second.right);
-      assert.equal(docs.provideTextDocumentContent(second.left), "open\nload\nclose\n");
-      assert.equal(docs.provideTextDocumentContent(second.right), "open\nload\nsave\nclose\n");
+      assert.ok(second.single, "chapter 1's part shows in the file itself, not as a left side");
+      assert.equal(docs.provideTextDocumentContent(second.single), "open\nload\nsave\nclose\n");
+      assert.deepEqual(shading.linesOf(second.single), { kind: "added", lines: [[2, 2]] });
+      assert.equal(
+        docs.provideTextDocumentContent(patchedUri("1-ch-2-before", "new.txt")),
+        "open\nload\nclose\n"
+      );
+
+      const fresh = new LineBoxes(vscode.Uri.file("/ext"), { explainer: true, issue: true });
+      try {
+        await new DiffViewer(vscode.Uri.file(fx.dir), docs, fresh, shading, () => [manifest]).refresh();
+        assert.deepEqual(
+          fresh.threadsOf(second.single).map((t) => t.range?.start.line),
+          [2],
+          "a file open on its own gets its explainers back after a restart"
+        );
+      } finally {
+        fresh.dispose();
+      }
+    }));
+
+  test("a deleted file split across chapters marks the lines each one removes", () =>
+    withFixture(async (fx) => {
+      writeFileSync(path.join(fx.dir, "gone.txt"), "a\nb\nc\nd\n");
+      fx.git("add", "-A");
+      fx.git("commit", "-qm", "add gone");
+      const fromSha = fx.git("rev-parse", "HEAD").trim();
+      fx.git("rm", "-q", "gone.txt");
+      fx.git("commit", "-qm", "drop gone");
+      const part = (oldStart: number, oldLines: number): Hunk => ({ oldStart, oldLines, newStart: 0, newLines: 0 });
+      const top: FileEntry = { path: "gone.txt", status: "deleted", hunks: [part(1, 2)] };
+      const bottom: FileEntry = { path: "gone.txt", status: "deleted", hunks: [part(3, 2)] };
+      const manifest: Manifest = {
+        ...fx.manifest,
+        fromSha,
+        headSha: fx.git("rev-parse", "HEAD").trim(),
+        chapters: [
+          { id: "ch-1", title: "drops the top", files: [top] },
+          { id: "ch-2", title: "drops the rest", files: [bottom] },
+        ],
+      };
+      const docs = new PatchedContentProvider();
+      const viewer = new DiffViewer(vscode.Uri.file(fx.dir), docs, boxes, shading, () => [manifest]);
+
+      await viewer.openDiff({ kind: "file", round: 1, ownerId: "ch-1", entry: top });
+      const first = activeTab();
+      assert.equal(first.single?.toString(), gitUri(fromSha, "gone.txt").toString());
+      assert.deepEqual(shading.linesOf(first.single), { kind: "removed", lines: [[0, 1]] });
+
+      await viewer.openDiff({ kind: "file", round: 1, ownerId: "ch-2", entry: bottom });
+      const second = activeTab();
+      assert.ok(second.single);
+      assert.equal(docs.provideTextDocumentContent(second.single), "c\nd\n");
+      assert.equal(shading.linesOf(second.single), undefined, "the chapter removes all that is left");
     }));
 
   test("explainers sit under their line on the side they belong to", () =>
@@ -211,10 +269,9 @@ suite("diff viewer", () => {
       };
       await viewerFor(fx, manifest).openDiff({ kind: "file", round: 1, ownerId: "ch-2", entry: gone });
 
-      const { left, right } = activeTab();
-      assert.ok(left && right);
-      assert.deepEqual(shown(left), [["iss-2.1", 0, UNRESOLVED, EXPANDED]]);
-      assert.deepEqual(shown(right), []);
+      const { single } = activeTab();
+      assert.ok(single);
+      assert.deepEqual(shown(single), [["iss-2.1", 0, UNRESOLVED, EXPANDED]]);
     }));
 
   test("an open diff follows the issues without touching the boxes that stay", () =>
@@ -287,7 +344,7 @@ suite("diff viewer", () => {
       const docs = new PatchedContentProvider();
       const fresh = new LineBoxes(vscode.Uri.file("/ext"), { explainer: true, issue: true });
       try {
-        await new DiffViewer(vscode.Uri.file(fx.dir), docs, fresh, () => [manifest]).refresh();
+        await new DiffViewer(vscode.Uri.file(fx.dir), docs, fresh, shading, () => [manifest]).refresh();
         assert.equal(docs.provideTextDocumentContent(left), "l1\nL2\nl3\nl4\nl5\nl6\n");
         assert.equal(docs.provideTextDocumentContent(right), "l1\nL2\nl3\nl4\nL5\nl6\n");
         assert.deepEqual(fresh.threadsOf(right).map((t) => t.range?.start.line), [4]);
@@ -310,7 +367,7 @@ suite("diff viewer", () => {
       assert.equal(right?.scheme, GIT_SCHEME, "nothing to scope, so no patched document");
     }));
 
-  test("an added file has an empty left-hand side", () =>
+  test("an added file opens on its own, as it stands at the head", () =>
     withFixture(async (fx) => {
       const added: FileEntry = { path: "added.txt", status: "added" };
       const manifest: Manifest = {
@@ -319,14 +376,12 @@ suite("diff viewer", () => {
       };
       await viewerFor(fx, manifest).openDiff({ kind: "file", round: 1, ownerId: "ch-1", entry: added });
 
-      const { left } = activeTab();
-      // An empty ref is what gitContent serves as "".  Mislabelling a modified
-      // file as added therefore hides its real before-side, which is why write
-      // now refuses a status the diff contradicts.
-      assert.match(left?.query ?? "", /"ref":""/);
+      const { single } = activeTab();
+      assert.equal(single?.toString(), gitUri(fx.manifest.headSha, "added.txt").toString());
+      assert.equal(shading.linesOf(single), undefined);
     }));
 
-  test("a deleted file has an empty right-hand side", () =>
+  test("a deleted file opens on its own, as it stood before", () =>
     withFixture(async (fx) => {
       const deleted: FileEntry = { path: "gone.txt", status: "deleted" };
       const manifest: Manifest = {
@@ -335,8 +390,8 @@ suite("diff viewer", () => {
       };
       await viewerFor(fx, manifest).openDiff({ kind: "file", round: 1, ownerId: "ch-1", entry: deleted });
 
-      const { right } = activeTab();
-      assert.match(right?.query ?? "", /"ref":""/);
+      const { single } = activeTab();
+      assert.equal(single?.toString(), gitUri(fx.manifest.fromSha, "gone.txt").toString());
     }));
 
   test("a renamed entry reads its left side from the old path", () =>
@@ -452,7 +507,7 @@ suite("diff viewer", () => {
       unassigned: [],
     };
     // The range opens on L2, its first change; the finding is about L5.
-    await new DiffViewer(ws.uri, new PatchedContentProvider(), boxes, () => [manifest]).openIssue({
+    await new DiffViewer(ws.uri, new PatchedContentProvider(), boxes, shading, () => [manifest]).openIssue({
       kind: "issue",
       issue: {
         id: "iss-1.1",
@@ -489,7 +544,7 @@ suite("diff viewer", () => {
     };
     const issue: Issue = { id: "iss-0.1", round: 1, path: "a.txt", line: 5, severity: "low", note: "stale" };
     manifest.issues = [issue];
-    await new DiffViewer(ws.uri, new PatchedContentProvider(), boxes, () => [manifest]).openIssue({
+    await new DiffViewer(ws.uri, new PatchedContentProvider(), boxes, shading, () => [manifest]).openIssue({
       kind: "issue",
       issue,
     });

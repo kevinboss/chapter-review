@@ -3,6 +3,7 @@ import * as vscode from "vscode";
 import { clearReviewState, confirmClear, hasReviewState, restoreParked } from "./clear";
 import { DiffViewer } from "./diffViewer";
 import { LineBoxes } from "./boxes";
+import { ChangeShading } from "./shading";
 import { FocusStore, focusForNode, resolveFocus } from "./focus";
 import {
   GIT_SCHEME,
@@ -123,7 +124,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     explainer: context.workspaceState.get<boolean>(EXPLAINERS_KEY, true),
     issue: context.workspaceState.get<boolean>(ISSUES_KEY, true),
   });
-  const diffViewer = new DiffViewer(folderUri, patchedDocs, boxes, () =>
+  const shading = new ChangeShading();
+  const diffViewer = new DiffViewer(folderUri, patchedDocs, boxes, shading, () =>
     provider.rounds.map((r) => r.manifest)
   );
 
@@ -408,6 +410,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       return;
     }
     boxes.clear();
+    shading.clear();
     await releasePins(folderUri.fsPath);
     if (restores && parkName !== undefined) {
       try {
@@ -427,6 +430,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   context.subscriptions.push(
     view,
     boxes,
+    shading,
     vscode.commands.registerCommand("chapterReview.toggleExplainers", () =>
       context.workspaceState.update(EXPLAINERS_KEY, boxes.toggle("explainer"))
     ),

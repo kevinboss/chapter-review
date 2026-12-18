@@ -37,6 +37,8 @@ Marketplace renders repo-relative image paths from the packaged README.
    Open the Chapters view from the activity bar and expand a chapter.
    Click any file or hunk to open a diff containing only that chapter's changes, even when other chapters touch the same file.
    A file that several chapters change grows from one chapter to the next, with only the current step highlighted.
+   A new or deleted file opens on its own.
+   When several chapters share it, the lines of the current chapter are coloured.
 4. **Read the boxes in the diff.**
    An explainer says what a line changes when the diff does not show it.
    An issue shows what the agent found on that line, with its severity and a button to resolve it.
