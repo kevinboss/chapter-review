@@ -71,7 +71,7 @@ Pull requests run these checks in `ci.yml`.
 Pushes to `main` and tags run `release.yml`, which runs the same checks before it publishes anything.
 
 A push to `main` publishes a pre-release to the Marketplace.
-Tagging `vX.Y.Z` (see Releases in `CLAUDE.md`) publishes the `.vsix` and `chapter-review-skill.zip` to a GitHub Release, and the same `.vsix` to the Marketplace as a stable release.
+Tagging `vX.Y.Z` (see Releases in `AGENTS.md`) publishes the `.vsix` and `chapter-review-skill.zip` to a GitHub Release, and the same `.vsix` to the Marketplace as a stable release.
 Each lane has its own concurrency group, so a pre-release never replaces a stable release that is waiting to publish.
 
 Both publishing lanes run `scripts/publish-version.ts`. It refuses a version
